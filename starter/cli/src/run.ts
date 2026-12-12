@@ -1,0 +1,202 @@
+// `bark run` đầy đủ (T44): đăng ký phiên, chép bản sao, bật Egress, ghi agent.env,
+// chạy container, báo tự kiểm, in link duyệt.
+//
+// Phần nào của task khác chưa có (Egress T22, khóa giả T24, Control T30, tự kiểm T43)
+// thì báo rõ và đi tiếp theo hướng an toàn hơn. Không bao giờ chạy lệnh ngoài container.
+
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { FAKE_SECRET_PREFIX, SelfTest, type Effect } from '@bark/shared';
+import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
+import { controlClient } from './control-client.js';
+import { BARK_HOME, createWorkVolume, UNPACK_IMAGE } from './volume.js';
+
+export const FALLBACK_IMAGE = 'alpine:3.20';
+const STARTER = path.resolve(import.meta.dirname, '../..');
+const NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+export interface RunCommand {
+  profile: Profile;
+  workspace?: string;
+  command: string[];
+}
+
+export function newRunId(): string {
+  return `r${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
+}
+
+export function fakeKey(name: string): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = randomBytes(12);
+  let tail = '';
+  for (const b of bytes) tail += alphabet[b % alphabet.length];
+  return `${FAKE_SECRET_PREFIX}${name}_${tail}`;
+}
+
+/** Khóa giả của phiên: dùng file của T24 nếu có, chưa có thì sinh theo tên khóa thật trong .bark/secrets.json. */
+export async function loadOrCreateFakeKeys(runId: string): Promise<Record<string, string>> {
+  const file = path.join(BARK_HOME, 'runs', runId, 'fake-keys.json');
+  try {
+    return JSON.parse(await readFile(file, 'utf8')) as Record<string, string>;
+  } catch {
+    /* chưa có: sinh bên dưới */
+  }
+  let secretNames = ['BANK_TOKEN'];
+  try {
+    const s = JSON.parse(await readFile(path.join(BARK_HOME, 'secrets.json'), 'utf8')) as { secrets?: { name: string }[] };
+    if (s.secrets?.length) secretNames = s.secrets.map((x) => x.name);
+  } catch {
+    /* chưa có secrets.json: dùng BANK_TOKEN */
+  }
+  const keys: Record<string, string> = {};
+  for (const n of secretNames) if (NAME_RE.test(n)) keys[n] = fakeKey(n);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(keys, null, 2));
+  return keys;
+}
+
+/** Nội dung agent.env. Chỉ có khóa giả; không bao giờ có khóa thật. */
+export function agentEnv(runId: string, fakeKeys: Record<string, string>): string {
+  const lines = [
+    `BARK_RUN_ID=${runId}`,
+    'HOME=/home/agent',
+    'HTTP_PROXY=http://127.0.0.1:3128',
+    'HTTPS_PROXY=http://127.0.0.1:3128',
+    'http_proxy=http://127.0.0.1:3128',
+    'https_proxy=http://127.0.0.1:3128',
+    'NO_PROXY=',
+    'no_proxy=',
+  ];
+  for (const [k, v] of Object.entries(fakeKeys)) {
+    if (!NAME_RE.test(k) || !v.startsWith(FAKE_SECRET_PREFIX) || /[\r\n]/.test(v)) {
+      throw new Error(`Khóa giả không hợp lệ: ${k}`);
+    }
+    lines.push(`${k}=${v}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function sockReady(sockVolume: string): boolean {
+  const r = spawnSync('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,src=${sockVolume},dst=/run/bark`,
+    UNPACK_IMAGE, 'test', '-S', '/run/bark/egress.sock'], { stdio: 'ignore' });
+  return r.status === 0;
+}
+
+/** Bật Egress của phiên bằng scripts/egress-up.ts (T22). Trả true nếu socket đã sẵn sàng. */
+async function startEgress(runId: string, sockVolume: string): Promise<boolean> {
+  const script = path.join(STARTER, 'scripts', 'egress-up.ts');
+  if (!existsSync(script)) return false;
+  const child = spawn(process.execPath, ['--import', 'tsx', script, runId], { cwd: STARTER, stdio: ['ignore', 'ignore', 'inherit'], env: process.env });
+  let exited: number | null = null;
+  child.on('exit', (c) => (exited = c ?? 1));
+  for (let i = 0; i < 30; i++) {
+    if (sockReady(sockVolume)) {
+      child.unref();
+      return true;
+    }
+    if (exited !== null && exited !== 0) return false;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function readSelftest(sockVolume: string, runId: string): SelfTest | null {
+  const r = spawnSync('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,src=${sockVolume},dst=/run/bark`,
+    UNPACK_IMAGE, 'cat', `/run/bark/selftest-${runId}.json`], { encoding: 'utf8' });
+  if (r.status !== 0) return null;
+  const parsed = SelfTest.safeParse(JSON.parse(r.stdout || 'null'));
+  return parsed.success ? parsed.data : null;
+}
+
+function summarize(effects: Effect[]): string {
+  const held = effects.filter((e) => e.status === 'held').length;
+  const blocked = effects.filter((e) => e.status === 'blocked').length;
+  return `${held} việc chờ duyệt, ${blocked} việc đã bị chặn.`;
+}
+
+export async function runSession(cmd: RunCommand): Promise<number> {
+  try {
+    process.loadEnvFile(path.join(STARTER, '.env'));
+  } catch {
+    /* không có .env: dùng mặc định */
+  }
+  const prefix = process.env.BARK_PREFIX || 'bark';
+  const webPort = process.env.WEB_PORT || '5173';
+  const log = (s: string) => console.error(s);
+
+  // 1. Docker
+  if (!(await dockerOk(['info', '--format', '{{.ServerVersion}}']))) {
+    log('Bark: không kết nối được Docker. Hãy mở Docker Desktop rồi chạy lại. Bark không chạy gì ngoài container.');
+    return 1;
+  }
+
+  // 2. Đăng ký phiên với Control
+  const workspace = cmd.workspace ? path.resolve(cmd.workspace) : undefined;
+  const control = await controlClient();
+  const created = await control.createRun({ profile: cmd.profile, workspace: workspace ?? '', backend: 'docker' });
+  const runId = created?.id ?? newRunId();
+  const n = names(prefix, runId); // kiểm luôn mã phiên do Control trả về
+
+  let image = imageFor({ profile: cmd.profile });
+  const haveImage = await dockerOk(['image', 'inspect', image]);
+  if (!haveImage) image = FALLBACK_IMAGE;
+
+  log(`Bark 0.1 · phiên ${runId} · backend docker · hồ sơ ${cmd.profile}`);
+  log('  Docker Desktop: đang chạy ✔');
+  if (!created) log(`  Control: không kết nối được ${control.baseUrl} (hoặc chưa có .bark/cli-token) → phiên không được ghi sổ`);
+  if (!haveImage) log(`  Image: chưa có ${imageFor({ profile: cmd.profile })} (npm run images) → tạm dùng ${FALLBACK_IMAGE}, không tự kiểm`);
+
+  // 3. Bản sao
+  if (workspace) {
+    const r = await createWorkVolume(prefix, runId, workspace);
+    log(`  Bản sao: volume ${r.volume}   (${r.files.toLocaleString('vi-VN')} file, ${(r.ms / 1000).toFixed(1).replace('.', ',')} giây)`);
+  } else {
+    log(`  Bản sao: không có --workspace → volume ${n.workVolume} trống`);
+  }
+
+  // 4. Egress
+  const egressUp = await startEgress(runId, n.sockVolume);
+  log(egressUp
+    ? `  Egress: đã nối qua volume ${n.sockVolume} ✔`
+    : '  Egress: chưa bật được (T22) → agent hoàn toàn không có đường ra ngoài');
+
+  // 5. agent.env
+  const fakeKeys = await loadOrCreateFakeKeys(runId);
+  const runDir = path.join(BARK_HOME, 'runs', runId);
+  await mkdir(runDir, { recursive: true });
+  const envFile = path.join(runDir, 'agent.env');
+  await writeFile(envFile, agentEnv(runId, fakeKeys));
+  log(`  Khóa: ${Object.keys(fakeKeys).join(', ') || '(không có)'} → đã thay bằng khóa giả`);
+
+  // 6. Chạy agent
+  await control.patchRun(runId, { status: 'running' });
+  log('▶ Agent đang chạy trong container (không có card mạng). Bark không hỏi gì giữa chừng.');
+  const code = await runAgent({
+    runId,
+    profile: cmd.profile,
+    image,
+    envFile,
+    command: cmd.command,
+    prefix,
+    tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  });
+
+  // 7. Tự kiểm + kết thúc
+  const selftest = readSelftest(n.sockVolume, runId);
+  if (selftest) {
+    const ok = selftest.passed === selftest.total;
+    log(`  Tự kiểm: ${selftest.passed}/${selftest.total} phép thử đạt ${ok ? '✔' : '✘ ' + selftest.failed.join(', ')}`);
+  }
+  await control.patchRun(runId, { status: 'ended', ...(selftest ? { selftest } : {}) });
+
+  const effects = created ? await control.listEffects(runId) : null;
+  log(`■ Phiên dừng (mã thoát ${code}).${effects ? ' ' + summarize(effects) : ''}`);
+  if (created && control.uiToken) {
+    log(`  Mở trang duyệt: http://localhost:${webPort}/review/${runId}#t=${control.uiToken}`);
+  }
+  log(`  Quay lại như lúc nãy: npm run bark -- rollback ${runId}`);
+  return code;
+}
