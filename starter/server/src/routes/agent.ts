@@ -7,7 +7,7 @@
 // - Lệnh chạy lấy từ bảng HARNESSES ở server, trình duyệt chỉ chọn tên; không ghép chuỗi shell.
 // - `bark run` chép project ra bản sao, agent chạy trong container không card mạng, chỉ cầm khóa giả.
 //   Khóa thật nằm trong .bark/secrets.json, Egress thay vào ngay trước khi gửi tới đúng host mô hình.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
@@ -95,6 +95,13 @@ router.get('/harnesses', requireToken('ui'), (_req, res) => {
 });
 
 let current: ChildProcess | null = null;
+let currentRun: string | undefined;
+
+/** Dừng container agent của phiên (giết tiến trình `bark run` không dừng container). Egress giữ lại để còn duyệt. */
+function stopContainer(runId: string | undefined): void {
+  if (!runId || !/^r[a-z0-9]+$/.test(runId)) return;
+  spawnSync('docker', ['stop', '-t', '2', `${process.env.BARK_PREFIX || 'bark'}-${runId}-agent`], { stdio: 'ignore', windowsHide: true });
+}
 
 const RunBody = z.object({
   harness: z.string(),
@@ -130,7 +137,10 @@ router.post('/run', requireToken('ui'), (req, res) => {
     },
   );
   current = child;
-  const timer = setTimeout(() => child.kill(), MAX_MS);
+  const timer = setTimeout(() => {
+    stopContainer(runId);
+    child.kill();
+  }, MAX_MS);
 
   let runId: string | undefined;
   const onLine = (stream: 'out' | 'err') => {
@@ -143,6 +153,7 @@ router.post('/run', requireToken('ui'), (req, res) => {
         const id = /phiên (r[a-z0-9]+)/.exec(line)?.[1];
         if (id && !runId) {
           runId = id;
+          currentRun = id;
           send({ type: 'meta', runId });
         }
         const url = /(\/review\/r[a-z0-9]+)#t=/.exec(line)?.[1];
@@ -157,6 +168,7 @@ router.post('/run', requireToken('ui'), (req, res) => {
   child.on('close', (code) => {
     clearTimeout(timer);
     current = null;
+    currentRun = undefined;
     send({ type: 'end', code: code ?? 1, runId });
     res.end();
   });
@@ -167,6 +179,7 @@ router.post('/run', requireToken('ui'), (req, res) => {
 
 router.post('/stop', requireToken('ui'), (_req, res) => {
   if (!current) throw new HttpError(409, 'Không có phiên nào đang chạy');
+  stopContainer(currentRun);
   current.kill();
   res.json({ ok: true });
 });

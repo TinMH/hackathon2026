@@ -126,7 +126,9 @@ export function ProjectBar({ project, patch, token, onToken, list, error, onRelo
         )}
         <p className={cn('mt-1.5 text-xs', error || (token && blocker) ? 'text-destructive' : 'text-draft-muted')}>
           {error ??
-            (token && blocker
+            (!token
+              ? 'Cần mã Bàn khóa để Bark cho trang này chạy agent trên máy bạn. Mã chỉ lưu trong tab này.'
+              : blocker
               ? current && current.key && !current.keyReady && current.installed && blocker.includes(current.key)
                 ? `${blocker} Thêm vào .bark/secrets.json: { "name": "${current.key}", "value": "<khóa của bạn>", "hosts": ${JSON.stringify(current.hosts)} } rồi bấm ↻.`
                 : blocker
