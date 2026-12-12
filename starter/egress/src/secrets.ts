@@ -83,14 +83,42 @@ const entryFor = (name: string) => real.find((s) => s.name.toUpperCase() === nam
 
 /** Bằng giới hạn body của proxy (`proxy.ts` MAX_BODY): body lớn hơn thì không kiểm, chặn luôn. */
 const SCAN_MAX = 10 * 1024 * 1024;
-/** Đoạn base64 hoặc base64url, từ 16 ký tự. Tìm ở mọi vị trí, không đòi cả chuỗi là base64 (#96). */
-const B64_SEG_RE = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
+/** Đoạn base64 hoặc base64url ngắn nhất cần giải. */
+const B64_MIN = 16;
 /** Giải tối đa 3 lớp base64 lồng nhau. */
 const B64_LAYERS = 3;
-/** Chỉ giải tiếp lớp sau khi bản vừa giải toàn ký tự ASCII in được (base64 lồng luôn như vậy); rác thì dừng. */
-const PRINTABLE_RE = /^[\x20-\x7e\t\r\n]*$/;
 
-/** Request không kiểm hết được (body quá lớn, JSON lồng quá sâu): coi như rò, chặn (fail-closed). */
+/** Ký tự của base64 và base64url (`A-Z a-z 0-9 + / - _`), tra theo mã ASCII. */
+const B64_CHAR = new Uint8Array(128);
+for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_') B64_CHAR[c.charCodeAt(0)] = 1;
+
+/**
+ * Mọi đoạn base64 liền từ 16 ký tự, ở bất cứ vị trí nào (#96). Quét tuyến tính, không dùng regex:
+ * regex `{16,}` tràn ngăn xếp với đoạn liền vài MB, còn chặn độ dài thì có thể cắt đôi khóa ở chỗ nối.
+ */
+function* base64Runs(s: string): Generator<string> {
+  let start = -1;
+  for (let i = 0; i <= s.length; i++) {
+    const c = i < s.length ? s.charCodeAt(i) : 0;
+    if (c < 128 && B64_CHAR[c]) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      if (i - start >= B64_MIN) yield s.slice(start, i);
+      start = -1;
+    }
+  }
+}
+
+/** Toàn ký tự ASCII in được? Base64 lồng luôn như vậy; rác thì không, nên không giải tiếp lớp sau. */
+function isPrintableAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c < 0x20 || c > 0x7e) && c !== 9 && c !== 10 && c !== 13) return false;
+  }
+  return true;
+}
+
+/** Request không kiểm hết được (body quá lớn, JSON lồng quá sâu, lỗi khi quét): coi như rò, chặn (fail-closed). */
 class Uninspectable extends Error {}
 
 /** Mọi chuỗi (giá trị và tên trường) trong một giá trị JSON. Duyệt bằng stack, không đệ quy, nên lồng sâu không tràn stack. */
@@ -112,7 +140,8 @@ function jsonStrings(root: unknown): string[] {
 }
 
 /** Bản gốc cùng các bản đã giải %xx: giữ `+` (base64 trong query) và đổi `+` thành dấu cách (form). */
-function percentVariants(s: string): Set<string> {
+function percentVariants(s: string): Iterable<string> {
+  if (!s.includes('%') && !s.includes('+')) return [s]; // đa số chuỗi: không có gì để giải
   const out = new Set([s]);
   for (const t of [s, s.replace(/\+/g, ' ')]) {
     try {
@@ -132,11 +161,11 @@ function scanBase64(text: string, visit: (s: string) => void, layer = 1): void {
   const squeezed = text.replace(/\s+/g, '');
   const variants = squeezed === text ? [text] : [text, squeezed];
   for (const v of variants) {
-    for (const m of v.matchAll(B64_SEG_RE)) {
-      for (let k = 0; k < 4 && m[0].length - k >= 16; k++) {
-        const d = Buffer.from(m[0].slice(k), 'base64').toString('utf8'); // Node nhận cả base64url
+    for (const run of base64Runs(v)) {
+      for (let k = 0; k < 4 && run.length - k >= B64_MIN; k++) {
+        const d = Buffer.from(run.slice(k), 'base64').toString('utf8'); // Node nhận cả base64url
         visit(d);
-        if (layer < B64_LAYERS && PRINTABLE_RE.test(d)) scanBase64(d, visit, layer + 1);
+        if (layer < B64_LAYERS && isPrintableAscii(d)) scanBase64(d, visit, layer + 1);
       }
     }
   }
@@ -151,12 +180,16 @@ function forEachSurface(req: ProxyRequest, visit: (s: string) => void): void {
   const bodyText = req.body.toString('utf8');
   const base = [req.path, ...Object.values(req.headers), bodyText];
   if (/^\s*[[{"]/.test(bodyText)) {
+    let parsed: unknown;
+    let isJson = true;
     try {
-      base.push(...jsonStrings(JSON.parse(bodyText)));
+      parsed = JSON.parse(bodyText);
     } catch (err) {
       if (!(err instanceof SyntaxError)) throw new Uninspectable();
-      /* không phải JSON: body vẫn được quét như chữ */
+      isJson = false; // không phải JSON: body vẫn được quét như chữ
     }
+    // Không dùng spread: JSON có hàng trăm nghìn chuỗi làm tràn đối số.
+    if (isJson) for (const s of jsonStrings(parsed)) base.push(s);
   }
   for (const s of base) {
     for (const v of percentVariants(s)) {
@@ -204,8 +237,9 @@ export async function findLeaks(req: ProxyRequest): Promise<Leak[]> {
   try {
     forEachSurface(req, check);
   } catch (err) {
-    if (!(err instanceof Uninspectable)) throw err;
-    leaks.set('?', { name: '?', friendly: 'dữ liệu Bark không kiểm được' });
+    // Lỗi bất kỳ khi quét (kể cả RangeError) cũng chặn có lý do 🔴, không để proxy trả 500 mà không ai thấy.
+    if (!(err instanceof Uninspectable)) console.error('[egress] lỗi khi dò khóa, chặn request:', (err as Error).message);
+    leaks.set('?', { name: '?', friendly: 'dữ liệu quá lớn hoặc quá phức tạp để Bark kiểm tra' });
   }
   // Mẩu khóa bị cắt chỉ báo khi không tìm ra khóa nào có tên: base64 xuống dòng giải từng dòng
   // cũng ra mẩu cắt dở của chính khóa đã bắt được, không nên báo thừa "một khóa".
