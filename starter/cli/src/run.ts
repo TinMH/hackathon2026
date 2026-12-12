@@ -105,6 +105,8 @@ async function startEgress(runId: string, sockVolume: string): Promise<boolean> 
 }
 
 function readSelftest(sockVolume: string, runId: string): SelfTest | null {
+  // Phiên đã bị dọn (Quay lại, demo:reset) thì thôi: `docker run --mount` sẽ tạo lại volume rỗng.
+  if (spawnSync('docker', ['volume', 'inspect', sockVolume], { stdio: 'ignore' }).status !== 0) return null;
   const r = spawnSync('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,src=${sockVolume},dst=/run/bark`,
     UNPACK_IMAGE, 'cat', `/run/bark/selftest-${runId}.json`], { encoding: 'utf8' });
   if (r.status !== 0) return null;
