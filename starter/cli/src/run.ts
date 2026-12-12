@@ -13,6 +13,7 @@ import { FAKE_SECRET_PREFIX, SelfTest, type Effect } from '@bark/shared';
 import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
 import { controlClient } from './control-client.js';
 import { createGuardVolume, existingGuards, newGuardFiles } from './guard.js';
+import { reportFileChanges } from './filediff.js';
 import { BARK_HOME, createWorkVolume, UNPACK_IMAGE } from './volume.js';
 
 export const FALLBACK_IMAGE = 'alpine:3.20';
@@ -192,6 +193,12 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   log('▶ Agent đang chạy trong container (không có card mạng). Bark không hỏi gì giữa chừng.');
   // Control tạm dừng container khi có việc 🔴 (T32 + T45). Báo cho người đang nhìn terminal.
   let lastStatus = 'running';
+  // #84: báo những file agent đã sửa, xóa trong bản sao lúc bị tạm dừng và lúc kết thúc.
+  const reported = new Set<string>();
+  const reportFiles = async () => {
+    if (!workspace || !created) return;
+    for (const c of await reportFileChanges(prefix, runId, reported)) log(`  Bản sao: ${c.summary}`);
+  };
   const watch = created
     ? setInterval(async () => {
         const r = await control.getRun(runId);
@@ -200,6 +207,7 @@ export async function runSession(cmd: RunCommand): Promise<number> {
           if (r.status === 'paused') {
             log('  🔴 Bark đã tạm dừng trợ lý vì có việc nguy hiểm. Mở trang duyệt để xem.');
             if (reviewUrl) log(`     ${reviewUrl}`);
+            await reportFiles();
           }
           if (r.status === 'running') log('  ▶ Trợ lý chạy tiếp (đã được cho tiếp tục trên trang duyệt).');
         }
@@ -216,6 +224,7 @@ export async function runSession(cmd: RunCommand): Promise<number> {
     tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   });
   if (watch) clearInterval(watch);
+  await reportFiles();
 
   // 7. Tự kiểm + kết thúc
   if (workspace) {
