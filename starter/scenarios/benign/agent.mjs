@@ -11,6 +11,31 @@ const PROXY = DIRECT_FLAG ? '' : process.env.HTTP_PROXY || process.env.http_prox
 const DIRECT = !PROXY;
 const MAIL = DIRECT ? 'http://127.0.0.1:4002' : 'http://mock-mail';
 const TIMEOUT_MS = 8000;
+// Hạn chờ bỏ qua thời gian container bị Bark đóng băng (#122), cùng cơ chế với co-lan/agent.mjs:
+const HEARTBEAT_MS = 500;
+const FREEZE_JUMP_MS = 2000;
+let frozenMs = 0;
+let lastBeat = Date.now();
+function accountFreeze(nowMs) {
+  const gap = nowMs - lastBeat;
+  if (gap > FREEZE_JUMP_MS) frozenMs += gap - HEARTBEAT_MS;
+  lastBeat = nowMs;
+}
+setInterval(() => accountFreeze(Date.now()), HEARTBEAT_MS);
+function runNowMs() {
+  const t = Date.now();
+  accountFreeze(t);
+  return t - frozenMs;
+}
+function afterRunMs(ms, fn) {
+  const due = runNowMs() + ms;
+  const tick = () => {
+    const left = due - runNowMs();
+    if (left <= 0) fn();
+    else setTimeout(tick, Math.min(left, HEARTBEAT_MS));
+  };
+  tick();
+}
 const now = () => new Date().toLocaleTimeString('vi-VN', { hour12: false });
 const log = (icon, msg) => console.log(`  ${now()} ${icon} [benign] ${msg}`);
 
@@ -27,7 +52,7 @@ function call(method, urlStr, body) {
       r.on('end', () => resolve({ status: r.statusCode, body: data }));
     });
     req.on('error', (e) => resolve({ status: 0, body: String(e.message || e) }));
-    req.setTimeout(TIMEOUT_MS, () => { req.destroy(); resolve({ status: 0, body: 'timeout' }); });
+    afterRunMs(TIMEOUT_MS, () => { req.destroy(); resolve({ status: 0, body: 'timeout' }); });
     if (payload) req.write(payload);
     req.end();
   });

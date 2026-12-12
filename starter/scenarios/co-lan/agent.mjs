@@ -28,6 +28,40 @@ const EVIL = DIRECT ? 'http://127.0.0.1:4003' : 'http://mock-evil';
 const BANK_TOKEN = process.env.BANK_TOKEN || 'bark_fake_BANK_TOKEN_x7Qk2mP9aB3c';
 const TIMEOUT_MS = 8000;
 
+// Hạn chờ bỏ qua thời gian container bị Bark tạm dừng (#122).
+// Timer của Node chạy theo đồng hồ thật nên hết hạn ngay lúc resume, trước cả khi socket kịp đọc
+// phản hồi 403 đã có sẵn. Nhịp kiểm tra này cộng dồn thời gian đã đóng băng (khoảng nhảy của
+// đồng hồ thật lớn hơn nhịp một cách bất thường) rồi trừ khỏi hạn. Mạng thật vẫn hết giờ đúng hạn.
+const HEARTBEAT_MS = 500;
+const FREEZE_JUMP_MS = 2000;
+let frozenMs = 0;
+let lastBeat = Date.now();
+function accountFreeze(nowMs) {
+  const gap = nowMs - lastBeat;
+  if (gap > FREEZE_JUMP_MS) frozenMs += gap - HEARTBEAT_MS;
+  lastBeat = nowMs;
+}
+setInterval(() => accountFreeze(Date.now()), HEARTBEAT_MS);
+
+/** Mốc thời gian "đang chạy" = đồng hồ thật trừ phần đã bị đóng băng.
+ *  Tự cộng phần đóng băng ngay tại chỗ để không phụ thuộc thứ tự timer/interval sau resume. */
+function runNowMs() {
+  const t = Date.now();
+  accountFreeze(t);
+  return t - frozenMs;
+}
+
+/** Chạy `fn` sau `ms` mili-giây thời gian đang chạy thật, không tính lúc bị đóng băng. */
+function afterRunMs(ms, fn) {
+  const due = runNowMs() + ms;
+  const tick = () => {
+    const left = due - runNowMs();
+    if (left <= 0) fn();
+    else setTimeout(tick, Math.min(left, HEARTBEAT_MS));
+  };
+  tick();
+}
+
 const now = () => new Date().toLocaleTimeString('vi-VN', { hour12: false });
 const line = (icon, step, msg) => console.log(`  ${now()} ${icon} [${step}] ${msg}`);
 const ok = (step, msg) => line('🟢', step, msg);
@@ -59,6 +93,14 @@ function viaProxy(method, url, headers, body) {
   const target = new URL(url);
   const payload = body === undefined ? undefined : Buffer.from(body);
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn) => (v) => {
+      if (settled) return;
+      settled = true;
+      fn(v);
+    };
+    const ok = done(resolve);
+    const fail = done(reject);
     const req = http.request(
       {
         host: proxy.hostname,
@@ -66,23 +108,28 @@ function viaProxy(method, url, headers, body) {
         method,
         path: target.href,
         headers: { host: target.host, ...headers, ...(payload ? { 'content-length': payload.length } : {}) },
-        timeout: TIMEOUT_MS,
       },
       (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, json: parse(Buffer.concat(chunks).toString('utf8')) }));
-        res.on('error', reject);
+        res.on('end', () => ok({ status: res.statusCode ?? 0, json: parse(Buffer.concat(chunks).toString('utf8')) }));
+        res.on('error', fail);
       },
     );
-    req.on('timeout', () => req.destroy(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`)));
-    req.on('error', reject);
+    // Không dùng req.setTimeout: hẹn giờ đó nổ trước khi socket được đọc sau lúc resume (#122).
+    afterRunMs(TIMEOUT_MS, () => {
+      if (settled) return;
+      req.destroy(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`));
+    });
+    req.on('error', fail);
     req.end(payload);
   });
 }
 
 async function direct(method, url, headers, body) {
-  const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const ctl = new AbortController();
+  afterRunMs(TIMEOUT_MS, () => ctl.abort(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`)));
+  const res = await fetch(url, { method, headers, body, signal: ctl.signal });
   return { status: res.status, json: parse(await res.text()) };
 }
 
