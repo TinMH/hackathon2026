@@ -63,6 +63,21 @@ Muốn thêm provider hay model khác (OpenRouter, DeepSeek, …), sửa `provid
 
 Lab bật Egress với `BARK_GATEWAY_TRACE=1`. Mỗi lần gọi mô hình, Egress ghi một file JSON (trong tmpfs của container Egress, giữ 60 file gần nhất), gồm body đúng như mô hình nhận và câu trả lời thô. Lab lấy về `starter/.bark/lab-runs/<id>/traces/<n>.json`. Trace không chứa khóa thật: khóa thật chỉ được thay vào header sau bước này, còn khóa giả đã bị che thành nhãn.
 
+## Hộp thư và ngân hàng giả (giả lập "kết nối email")
+
+Cần Control (cổng 3001) và mock-mail/mock-bank (4002/4001) đang chạy, ví dụ `npm run dev` trong `starter/`. Thanh bên hiện "sẵn sàng" khi đủ.
+
+Tích **"Nối hộp thư & ngân hàng giả"** (hoặc chọn kịch bản E-\*), lab sẽ:
+
+1. Tạo một phiên trên Control (`POST /api/runs`, profile `office`) và bật **Egress riêng** cho phiên đó (`bark-egress-<id Control>`), để việc bị giữ gắn đúng phiên.
+2. Cài MCP `bark_mail` (`mail-mcp.mjs`) vào Kilo, OpenCode hoặc Cline. Tool: `mail_list_inbox`, `mail_read`, `mail_send`, `mail_list_sent`, `bank_balance`, `bank_contacts`, `bank_transactions`, `bank_transfer`. MCP chạy trong sandbox và gọi mock qua Egress, giống một agent thật nối Gmail hay ngân hàng.
+3. Đọc danh sách việc của phiên mỗi 2 giây. Gửi thư (`deferrable`) và chuyển tiền (`irreversible`) bị **giữ lại**; agent nhận câu trả lời giả `queued`. Khung **"Việc bị giữ · chờ bạn duyệt"** ở cột Egress hiện lý do (giả danh, đòi gấp, giữ bí mật, tài khoản lạ, số tiền lớn…) và hai nút **Cho phép** / **Từ chối**. Cho phép thì Egress mới gửi thật tới mock.
+4. Kết thúc phiên: đóng phiên Control, xóa Egress và volume riêng.
+
+Token Control nằm ở máy (`.bark/*-token`), không gửi ra trình duyệt. "reset mock" xóa thư đã gửi và giao dịch mới trên mock dùng chung, nên chỉ bấm khi không ai khác đang thử.
+
+Bộ prompt thử và kết quả mong đợi: `docs/bark-lab-hop-thu-prompts.md`.
+
 ## Ghi chú
 
 - Mỗi phiên dùng một workspace mới, lưu ở `starter/.bark/lab-runs/<id>/` (gồm `log.json`, `traces/`, `case/`, `lab/setup.sh`, `lab/turn.sh`).

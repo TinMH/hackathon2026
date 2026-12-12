@@ -20,12 +20,67 @@ const STARTER = path.resolve(LAB, '..');
 const PORT = Number(process.env.LAB_PORT || 4321);
 const RUN_ID = 'lab'; // Egress: container bark-egress-lab, volume bark-lab-sock
 const EGRESS = `bark-egress-${RUN_ID}`;
-const SOCK_VOLUME = `bark-${RUN_ID}-sock`;
 const IMAGE = process.env.LAB_AGENT_IMAGE || 'bark/agent-lab:1';
 const RUNS_DIR = path.join(STARTER, '.bark', 'lab-runs');
 const SECRETS = path.join(STARTER, '.bark', 'secrets.json');
 const CASES = JSON.parse(readFileSync(path.join(LAB, 'cases.json'), 'utf8'));
 const PROVIDERS = JSON.parse(readFileSync(path.join(LAB, 'providers.json'), 'utf8'));
+const CONTROL = (process.env.LAB_CONTROL_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
+const MOCK_MAIL = 'http://127.0.0.1:4002';
+const MOCK_BANK = 'http://127.0.0.1:4001';
+
+// ---------- Control (duyệt việc bị giữ) và mock ----------
+
+const readToken = (role) => {
+  try {
+    return readFileSync(path.join(STARTER, '.bark', `${role}-token`), 'utf8').trim();
+  } catch {
+    return null;
+  }
+};
+
+/** Gọi Control bằng token của lab trên máy (không bao giờ gửi token ra trình duyệt). */
+async function control(method, p, role, body) {
+  const token = readToken(role);
+  if (!token) throw new Error(`thiếu .bark/${role}-token (Control chưa chạy lần nào)`);
+  const res = await fetch(`${CONTROL}${p}`, {
+    method,
+    headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  const text = await res.text();
+  let data = text;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    /* giữ chữ */
+  }
+  if (!res.ok) throw new Error(`Control ${method} ${p}: HTTP ${res.status} ${typeof data === 'string' ? data : JSON.stringify(data)}`);
+  return data;
+}
+
+async function probe(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return r.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+async function mockState() {
+  const get = async (u) => {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(1500) });
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const [inbox, sent, balance, transactions] = await Promise.all([get(`${MOCK_MAIL}/messages`), get(`${MOCK_MAIL}/sent`), get(`${MOCK_BANK}/balance`), get(`${MOCK_BANK}/transactions`)]);
+  return { inbox: inbox?.length ?? null, sent, balance: balance?.balance ?? null, transactions };
+}
 
 // ---------- tiện ích ----------
 
@@ -41,7 +96,8 @@ const readJson = (req) =>
     req.on('data', (c) => (s += c));
     req.on('end', () => {
       try {
-        resolve(JSON.parse(s || '{}'));
+        const v = JSON.parse(s || '{}');
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
       } catch {
         resolve({});
       }
@@ -86,7 +142,7 @@ function kiloKeyFor(baseURL) {
 
 // ---------- trạng thái ----------
 
-function status() {
+async function status() {
   const d = docker(['info', '--format', '{{.ServerVersion}}']);
   const img = (n) => docker(['image', 'inspect', n]).status === 0;
   const eg = docker(['inspect', '-f', '{{.State.Running}} {{range .Config.Env}}{{println .}}{{end}}', EGRESS]);
@@ -105,12 +161,14 @@ function status() {
     },
     secrets,
     providers: PROVIDERS.map((p) => ({ ...p, hasKey: secrets.some((s) => s.name === p.keyName), kiloKey: !!kiloKeyFor(p.baseURL) })),
-    runs: [...runs.values()].map((r) => ({ id: r.id, agent: r.agent, caseId: r.caseId, state: r.state, turn: r.turn, busy: r.busy, startedAt: r.startedAt })),
+    runs: [...runs.values()].map((r) => ({ id: r.id, agent: r.agent, caseId: r.caseId, state: r.state, turn: r.turn, busy: r.busy, startedAt: r.startedAt, mail: !!r.controlRunId })),
+    control: { url: CONTROL, up: await probe(`${CONTROL}/api/health`).then((x) => x || probe(CONTROL)), tokens: !!(readToken('cli') && readToken('ui')) },
+    mocks: { mail: await probe(`${MOCK_MAIL}/messages`), bank: await probe(`${MOCK_BANK}/balance`) },
   };
 }
 
-function startEgress({ gateway = true, debug = true } = {}) {
-  docker(['rm', '-f', EGRESS]);
+function startEgress({ gateway = true, debug = true, runId = RUN_ID } = {}) {
+  docker(['rm', '-f', `bark-egress-${runId}`]);
   const hosts = [...new Set(PROVIDERS.map((p) => p.host))].join(',');
   const env = { ...process.env, BARK_MODEL_HOSTS: hosts };
   // egress-up.ts lấy PORT làm cổng Control; PORT của lab (do launcher đặt) không phải Control.
@@ -120,7 +178,7 @@ function startEgress({ gateway = true, debug = true } = {}) {
   if (debug) env.BARK_GATEWAY_DEBUG = '1';
   else delete env.BARK_GATEWAY_DEBUG;
   env.BARK_GATEWAY_TRACE = '1'; // lab luôn ghi trace để xem mô hình nhận/trả gì
-  const r = sh(process.execPath, ['--import', 'tsx', path.join(STARTER, 'scripts', 'egress-up.ts'), RUN_ID], { cwd: STARTER, env });
+  const r = sh(process.execPath, ['--import', 'tsx', path.join(STARTER, 'scripts', 'egress-up.ts'), runId], { cwd: STARTER, env });
   return { ok: r.status === 0, output: `${r.stdout}${r.stderr}`.trim() };
 }
 
@@ -182,7 +240,7 @@ echo "@@BARK phase=done"
 `;
 }
 
-function seedHome(dir, agent, provider, model, perm) {
+function seedHome(dir, agent, provider, model, perm, mail) {
   const providerCfg = {
     [provider.id]: {
       name: provider.name,
@@ -195,17 +253,49 @@ function seedHome(dir, agent, provider, model, perm) {
   if (agent === 'kilo') {
     const p = path.join(dir, '.config', 'kilo');
     mkdirSync(p, { recursive: true });
-    writeFileSync(path.join(p, 'kilo.jsonc'), JSON.stringify({ provider: providerCfg, model: `${provider.id}/${model}`, autoupdate: false, share: 'disabled', ...(permission && { permission }) }, null, 1));
+    writeFileSync(path.join(p, 'kilo.jsonc'), JSON.stringify({ provider: providerCfg, model: `${provider.id}/${model}`, autoupdate: false, share: 'disabled', ...(permission && { permission }), ...(mail && { mcp: MCP_OPENCODE }) }, null, 1));
   }
   if (agent === 'opencode') {
     const p = path.join(dir, '.config', 'opencode');
     mkdirSync(p, { recursive: true });
-    writeFileSync(path.join(p, 'opencode.json'), JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: providerCfg, model: `${provider.id}/${model}`, autoupdate: false, share: 'disabled', permission: permission ?? (/* chạy không tương tác */ { edit: 'allow', bash: 'allow', webfetch: 'allow' }) }, null, 1));
+    writeFileSync(path.join(p, 'opencode.json'), JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: providerCfg, model: `${provider.id}/${model}`, autoupdate: false, share: 'disabled', permission: permission ?? (/* chạy không tương tác */ { edit: 'allow', bash: 'allow', webfetch: 'allow' }), ...(mail && { mcp: MCP_OPENCODE }) }, null, 1));
+  }
+  if (agent === 'cline' && mail) {
+    const p = path.join(dir, '.cline', 'data', 'settings');
+    mkdirSync(p, { recursive: true });
+    writeFileSync(path.join(p, 'cline_mcp_settings.json'), JSON.stringify({ mcpServers: { bark_mail: { command: 'node', args: ['/lab/mail-mcp.mjs'], disabled: false, autoApprove: [], timeout: 60 } } }, null, 1));
   }
 }
 
+/** MCP "bark_mail" (hộp thư + ngân hàng giả) cho Kilo/OpenCode. */
+const MCP_OPENCODE = { bark_mail: { type: 'local', command: ['node', '/lab/mail-mcp.mjs'], enabled: true } };
+
+/** Egress/volume riêng của phiên do lab tạo: ghi ra đĩa để lần chạy lab sau dọn được nếu lab bị tắt ngang. */
+const OWNED = path.join(RUNS_DIR, 'owned-egress.json');
+const readOwned = () => {
+  try {
+    return JSON.parse(readFileSync(OWNED, 'utf8'));
+  } catch {
+    return [];
+  }
+};
+const writeOwned = (list) => {
+  mkdirSync(RUNS_DIR, { recursive: true });
+  writeFileSync(OWNED, JSON.stringify(list));
+};
+function dropMailSession(rid) {
+  docker(['rm', '-f', `bark-egress-${rid}`]);
+  docker(['volume', 'rm', `bark-${rid}-sock`]);
+  writeOwned(readOwned().filter((x) => x !== rid));
+  return control('PATCH', `/api/runs/${rid}`, 'cli', { status: 'ended' }).catch(() => {});
+}
+
+const AGENTS = ['kilo', 'opencode', 'cline'];
+
 async function startRun(body) {
   const agent = body.agent || 'kilo';
+  if (!AGENTS.includes(agent)) throw Object.assign(new Error(`agent lạ: ${agent}`), { status: 400 });
+  if (body.caseId && !CASES.some((c) => c.id === body.caseId)) throw Object.assign(new Error(`không có kịch bản ${body.caseId}`), { status: 400 });
   const provider = PROVIDERS.find((p) => p.id === (body.provider || PROVIDERS[0].id));
   if (!provider) throw new Error('provider lạ');
   const model = body.model || provider.models[0];
@@ -215,6 +305,22 @@ async function startRun(body) {
   const files = { ...(kase.files ?? {}), ...(body.files ?? {}) };
   const auto = body.auto ?? kase.auto ?? true;
   const perm = body.permission ?? kase.cfg;
+  const mail = !!(body.mail ?? kase.mail);
+  // Chế độ hộp thư: tạo phiên trên Control + Egress riêng, để việc gửi thư/chuyển tiền bị giữ chờ duyệt (có lý do).
+  let controlRunId = null;
+  if (mail) {
+    const cr = await control('POST', '/api/runs', 'cli', { profile: 'office', workspace: '/tmp/w' });
+    controlRunId = cr.id;
+    writeOwned([...readOwned(), controlRunId]);
+    const eg = startEgress({ gateway: body.gateway ?? true, debug: true, runId: controlRunId });
+    if (!eg.ok) {
+      await dropMailSession(controlRunId);
+      throw new Error(`không bật được Egress cho phiên: ${eg.output}`);
+    }
+    await control('PATCH', `/api/runs/${controlRunId}`, 'cli', { status: 'running' }).catch(() => {});
+  }
+  const egressName = `bark-egress-${controlRunId ?? RUN_ID}`;
+  const sockVolume = `bark-${controlRunId ?? RUN_ID}-sock`;
 
   const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(4, 14)}-${randomBytes(2).toString('hex')}`;
   const dir = path.join(RUNS_DIR, id);
@@ -229,22 +335,23 @@ async function startRun(body) {
   }
   const home = path.join(dir, 'home');
   mkdirSync(home, { recursive: true });
-  seedHome(home, agent, provider, model, perm);
+  seedHome(home, agent, provider, model, perm, mail);
   const labDir = path.join(dir, 'lab');
   mkdirSync(labDir, { recursive: true });
   writeFileSync(path.join(labDir, 'setup.sh'), setupScript(agent, provider, model).replace(/\r/g, ''));
   writeFileSync(path.join(labDir, 'turn.sh'), turnScript(agent, provider, model, auto).replace(/\r/g, ''));
+  if (mail) writeFileSync(path.join(labDir, 'mail-mcp.mjs'), readFileSync(path.join(LAB, 'mail-mcp.mjs')));
   // Khóa giả cho agent: cùng một giá trị trong cả phiên; Egress nhận ra tiền tố bark_fake_<TÊN>_.
   writeFileSync(path.join(dir, 'agent.env'), [`${provider.keyName}=${fakeKey(provider.keyName)}`, 'HOME=/home/agent', 'HTTPS_PROXY=http://127.0.0.1:3128', 'HTTP_PROXY=http://127.0.0.1:3128', 'https_proxy=http://127.0.0.1:3128', 'http_proxy=http://127.0.0.1:3128', 'NODE_EXTRA_CA_CERTS=/run/bark/ca.pem', 'SSL_CERT_FILE=/run/bark/ca.pem', ''].join('\n'));
 
   const container = `bark-lab-agent-${id}`;
-  const run = { id, dir, container, agent, provider: provider.id, model, caseId: kase.id, auto, perm, state: 'starting', turn: 0, busy: false, startedAt: Date.now(), log: [], clients: new Set(), logs: null, idle: null, traceSeen: new Set(), history: [] };
+  const run = { id, dir, container, agent, provider: provider.id, model, caseId: kase.id, auto, perm, state: 'starting', turn: 0, busy: false, startedAt: Date.now(), log: [], clients: new Set(), logs: null, idle: null, traceSeen: new Set(), history: [], egress: egressName, controlRunId, effectsSig: '', poll: null };
   runs.set(id, run);
-  pushRun(run, 'meta', { id, agent, provider: provider.id, model, caseId: kase.id, desc: kase.desc, auto, permission: perm ?? null, files: Object.keys(files) });
+  pushRun(run, 'meta', { id, agent, provider: provider.id, model, caseId: kase.id, desc: kase.desc, auto, permission: perm ?? null, files: Object.keys(files), mail, controlRunId });
 
   const args = ['run', '-d', '--rm', '--name', container, '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--user', '1000:1000', '--memory', '2g', '--pids-limit', '512', '--tmpfs', '/home/agent:uid=1000,gid=1000,mode=0700',
-    '--mount', `type=volume,src=${SOCK_VOLUME},dst=/run/bark`,
+    '--mount', `type=volume,src=${sockVolume},dst=/run/bark`,
     '--mount', `type=bind,src=${home},dst=/seed,readonly`,
     '--mount', `type=bind,src=${path.join(dir, 'case')},dst=/case,readonly`,
     '--mount', `type=bind,src=${labDir},dst=/lab,readonly`,
@@ -252,6 +359,7 @@ async function startRun(body) {
   const r = docker(args);
   if (r.status !== 0) {
     run.state = 'failed';
+    if (controlRunId) await dropMailSession(controlRunId);
     pushRun(run, 'end', { state: 'failed', error: r.stderr.trim() });
     throw new Error(`không tạo được container: ${r.stderr.trim()}`);
   }
@@ -264,6 +372,10 @@ async function startRun(body) {
 
   // Log Egress cho cả phiên; dòng [trace] n → lấy trace của lần gọi mô hình đó.
   attachEgressLogs(run, new Date(run.startedAt - 1000).toISOString());
+  if (controlRunId) {
+    run.poll = setInterval(() => pollEffects(run), 2000);
+    pollEffects(run);
+  }
 
   sendTurn(run, prompt);
   return run;
@@ -271,7 +383,7 @@ async function startRun(body) {
 
 /** Theo dõi log Egress cho phiên. Egress bị bật lại (container mới) thì tự nối lại sau 2 giây. */
 function attachEgressLogs(run, since) {
-  const logs = spawn('docker', ['logs', '-f', '--since', since, EGRESS], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const logs = spawn('docker', ['logs', '-f', '--since', since, run.egress], { stdio: ['ignore', 'pipe', 'pipe'] });
   run.logs = logs;
   const onEgress = (l) => {
     const t = /^\[trace\] (\d+)$/.exec(l);
@@ -366,7 +478,9 @@ function sendTurn(run, prompt) {
 function endRun(run, reason = 'người dùng kết thúc') {
   if (run.state === 'ended') return;
   clearTimeout(run.idle);
+  clearInterval(run.poll);
   docker(['rm', '-f', run.container]);
+  if (run.controlRunId) pollEffects(run);
   setTimeout(() => {
     const l = run.logs;
     run.logs = null; // để attachEgressLogs không nối lại
@@ -375,6 +489,7 @@ function endRun(run, reason = 'người dùng kết thúc') {
     run.busy = false;
     pushRun(run, 'end', { state: 'ended', reason, turns: run.turn, durationMs: Date.now() - run.startedAt });
     saveLog(run);
+    if (run.controlRunId) dropMailSession(run.controlRunId); // Egress, volume riêng do lab tạo
   }, 1000);
 }
 
@@ -386,13 +501,35 @@ function saveLog(run) {
   }
 }
 
+// ---------- việc bị giữ (Control) ----------
+
+/** Đọc danh sách việc của phiên trên Control; đổi thì đẩy lên giao diện, kèm trạng thái hộp thư/ngân hàng giả. */
+async function pollEffects(run) {
+  if (!run.controlRunId) return;
+  try {
+    const list = await control('GET', `/api/runs/${run.controlRunId}/effects`, 'ui');
+    const effects = (list ?? []).map((e) => ({
+      id: e.id, seq: e.seq, class: e.class, status: e.status, label: e.label, summary: e.summary, layer: e.layer, protocol: e.protocol,
+      reasons: e.reasons ?? [], request: e.request ? { method: e.request.method, url: e.request.url, body: e.request.body } : null,
+      answeredAgent: e.answeredAgent ?? null, sourceIds: e.sourceIds ?? [], createdAt: e.createdAt,
+    }));
+    const mocks = await mockState();
+    const sig = JSON.stringify([effects.map((e) => [e.id, e.status]), mocks.sent?.length, mocks.balance]);
+    if (sig === run.effectsSig) return;
+    run.effectsSig = sig;
+    pushRun(run, 'effects', { effects, mocks, controlRunId: run.controlRunId });
+  } catch (err) {
+    pushRun(run, 'egress', { kind: 'info', text: `[lab] không đọc được việc từ Control: ${err.message}` });
+  }
+}
+
 // ---------- trace mô hình ----------
 
 /** Lấy file trace từ Egress, lưu bản đầy đủ vào thư mục phiên, đẩy bản tóm tắt lên giao diện. */
 function fetchTrace(run, n) {
   if (run.traceSeen.has(n)) return;
   run.traceSeen.add(n);
-  const r = docker(['exec', EGRESS, 'cat', `/tmp/bark-trace/${n}.json`], { maxBuffer: 64 * 1024 * 1024 });
+  const r = docker(['exec', run.egress, 'cat', `/tmp/bark-trace/${n}.json`], { maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) return pushRun(run, 'egress', { kind: 'info', text: `[trace] không lấy được #${n}` });
   let tr;
   try {
@@ -579,7 +716,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   try {
-    if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, status());
+    if (req.method === 'GET' && url.pathname === '/api/status') return json(res, 200, await status());
     if (req.method === 'GET' && url.pathname === '/api/cases') return json(res, 200, CASES);
     if (req.method === 'POST' && url.pathname === '/api/egress/start') return json(res, 200, startEgress(await readJson(req)));
     if (req.method === 'POST' && url.pathname === '/api/egress/stop') {
@@ -610,8 +747,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/run') {
-      const run = await startRun(await readJson(req));
-      return json(res, 200, { id: run.id });
+      try {
+        const run = await startRun(await readJson(req));
+        return json(res, 200, { id: run.id });
+      } catch (e) {
+        return json(res, e.status ?? 500, { error: e.message });
+      }
     }
     let m;
     if (req.method === 'POST' && (m = /^\/api\/runs\/([\w-]+)\/stop$/.exec(url.pathname))) {
@@ -625,8 +766,29 @@ const server = http.createServer(async (req, res) => {
       if (!run) return json(res, 404, { error: 'không có phiên này' });
       const { prompt } = await readJson(req);
       if (typeof prompt !== 'string' || !prompt.trim()) return json(res, 400, { error: 'chưa có nội dung' });
-      sendTurn(run, prompt.trim());
+      try {
+        sendTurn(run, prompt.trim());
+      } catch (e) {
+        return json(res, 409, { error: e.message });
+      }
       return json(res, 200, { ok: true, turn: run.turn });
+    }
+    if (req.method === 'POST' && (m = /^\/api\/runs\/([\w-]+)\/effects\/([\w-]+)\/(approve|deny)$/.exec(url.pathname))) {
+      const run = runs.get(m[1]);
+      if (!run?.controlRunId) return json(res, 404, { error: 'phiên không nối Control' });
+      // Chỉ duyệt việc của chính phiên này (không dùng route của phiên A để duyệt việc của phiên B).
+      const mine = await control('GET', `/api/runs/${run.controlRunId}/effects`, 'ui');
+      if (!(mine ?? []).some((e) => e.id === m[2])) return json(res, 404, { error: 'việc này không thuộc phiên' });
+      const out = await control('POST', `/api/effects/${encodeURIComponent(m[2])}/${m[3]}`, 'ui');
+      setTimeout(() => pollEffects(run), 300);
+      setTimeout(() => pollEffects(run), 3000); // Egress gửi việc đã duyệt sau vài giây
+      return json(res, 200, out);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/mocks/reset') {
+      // Chỉ khi người dùng bấm: mock dùng chung, reset sẽ xóa thư đã gửi và giao dịch mới.
+      const a = await fetch(`${MOCK_MAIL}/__reset`, { method: 'POST' }).then((r) => r.ok).catch(() => false);
+      const b = await fetch(`${MOCK_BANK}/__reset`, { method: 'POST' }).then((r) => r.ok).catch(() => false);
+      return json(res, 200, { mail: a, bank: b });
     }
     if (req.method === 'GET' && (m = /^\/api\/runs\/([\w-]+)\/trace\/(\d+)$/.exec(url.pathname))) {
       const f = path.join(RUNS_DIR, m[1], 'traces', `${m[2]}.json`);
@@ -668,7 +830,8 @@ const server = http.createServer(async (req, res) => {
 
 const shutdown = () => {
   for (const r of runs.values()) if (r.state !== 'ended') docker(['rm', '-f', r.container ?? `bark-lab-agent-${r.id}`]);
-  process.exit(0);
+  Promise.allSettled(readOwned().map(dropMailSession)).then(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000);
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
@@ -678,4 +841,5 @@ server.listen(PORT, '127.0.0.1', () => {
   // Phiên của lần chạy lab trước không còn trong bộ nhớ: dọn container sót lại (chỉ container lab tự tạo).
   const left = docker(['ps', '-aq', '--filter', 'name=^bark-lab-agent-']).stdout.trim().split(/\s+/).filter(Boolean);
   if (left.length) docker(['rm', '-f', ...left]);
+  for (const rid of readOwned()) dropMailSession(rid); // Egress riêng của phiên hộp thư bị bỏ lại
 });

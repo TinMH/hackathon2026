@@ -28,7 +28,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "npm run typecheck && npm run build",
     "lab": "node gateway-lab/server.mjs",
-    "lab:image": "docker build -f gateway-lab/agent.Dockerfile -t bark/agent-lab:1 gateway-lab"
+    "lab:image": "docker build -f gateway-lab/agent.Dockerfile -t bark/agent-lab:1 gateway-lab",
+    "lab:test": "node --test gateway-lab/mail-mcp.test.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",

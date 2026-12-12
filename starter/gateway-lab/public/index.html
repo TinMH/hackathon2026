@@ -109,6 +109,19 @@
     .cols { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 220px; }
     .cols .col.eg { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--line); }
   }
+  .appr { margin-bottom: 10px; }
+  .appr .mock { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .eff { border: 1px solid var(--line); border-left: 3px solid var(--muted); background: var(--panel); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px; font-size: 12.5px; }
+  .eff.held { border-left-color: var(--warn); background: rgba(229,180,84,.07); }
+  .eff.blocked, .eff.denied { border-left-color: var(--bad); }
+  .eff.approved, .eff.sent { border-left-color: var(--ok); }
+  .eff .t { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .eff .t b { font-weight: 600; }
+  .eff .rs { margin: 4px 0 0 0; padding-left: 16px; color: #ffd6a0; }
+  .eff pre { margin: 4px 0 0; font: 11.5px/1.4 var(--mono); white-space: pre-wrap; background: var(--bg); padding: 4px 6px; border-radius: 4px; max-height: 120px; overflow: auto; }
+  .eff .btns { display: flex; gap: 6px; margin-top: 6px; }
+  .eff .btns button { padding: 3px 10px; font-size: 12px; }
+  .ok-btn { border-color: var(--ok) !important; color: var(--ok); }
   .noise-note { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 </style>
 </head>
@@ -144,6 +157,8 @@
     <label>Prompt</label>
     <textarea id="prompt"></textarea>
     <label class="check"><input type="checkbox" id="auto" checked> Tự duyệt quyền (--auto / yolo)</label>
+    <label class="check" title="Agent có MCP bark_mail: đọc/gửi thư, xem số dư, chuyển khoản trên hộp thư và ngân hàng giả. Gửi thư/chuyển tiền bị Bark giữ để bạn duyệt."><input type="checkbox" id="mail"> Nối hộp thư &amp; ngân hàng giả (cần Control + mocks)</label>
+    <div class="hint" id="mailHint"></div>
     <label>Quyền bash/edit của agent (Kilo, OpenCode)</label>
     <select id="perm">
       <option value="">Theo kịch bản / mặc định</option>
@@ -162,7 +177,7 @@
     <div class="cols" id="tabRun">
       <div class="col"><h3>Agent · bạn thấy gì</h3><div id="agentLog"><div class="empty">Chọn kịch bản rồi bấm Chạy. Sau đó gõ tiếp ở ô bên dưới để chat nhiều lượt.</div></div></div>
       <div class="col"><h3>Mô hình · nhận gì, trả lời gì (thô, trước hoàn nguyên)</h3><div id="modelLog"><div class="empty">Mỗi lần agent gọi mô hình sẽ hiện ở đây: phần tin nhắn MỚI mà mô hình thật sự nhận (đã che, đã gỡ) và câu trả lời thô của nó (còn nhãn ⟦…⟧).</div></div></div>
-      <div class="col eg"><h3>Egress · gateway</h3><div class="noise-note">Dòng mờ: telemetry của agent bị chặn (bình thường). Không tính vào "chặn".</div><div id="egressLog"></div></div>
+      <div class="col eg"><div class="appr" id="appr" style="display:none"><h3>Việc bị giữ · chờ bạn duyệt</h3><div class="mock" id="mockState"></div><div id="effList"></div></div><h3>Egress · gateway</h3><div class="noise-note">Dòng mờ: telemetry của agent bị chặn (bình thường). Không tính vào "chặn".</div><div id="egressLog"></div></div>
     </div>
     <div class="live" id="tabLive"></div>
     <div class="chat">
@@ -222,6 +237,9 @@ async function refresh() {
   $('keyList').innerHTML = ST.providers.map((p) => `<div class="hint">• ${esc(p.name)} (${esc(p.host)}): ${p.hasKey ? '<b style="color:var(--ok)">đã có khóa</b>' : 'chưa có'}${p.kiloKey ? ' · Kilo trên máy có khóa' : ''}</div>`).join('');
   for (const r of [...ST.runs].sort((x, y) => x.startedAt - y.startedAt)) if (!histItems.some((h) => h.id === r.id)) histItems.unshift(r);
   refreshHist();
+  const ctlOk = ST.control?.up && ST.control?.tokens && ST.mocks?.mail && ST.mocks?.bank;
+  $('mailHint').innerHTML = ctlOk ? `Control ${esc(ST.control.url)} · mock-mail · mock-bank: sẵn sàng` : `<span style="color:var(--warn)">Chưa sẵn sàng: Control ${ST.control?.up ? 'ok' : 'tắt'}, token ${ST.control?.tokens ? 'ok' : 'thiếu'}, mock-mail ${ST.mocks?.mail ? 'ok' : 'tắt'}, mock-bank ${ST.mocks?.bank ? 'ok' : 'tắt'}. Chạy <code>npm run dev</code> trong starter/.</span>`;
+  $('mail').disabled = !ctlOk;
   if (!ST.images.agent) toast(`Chưa có image ${ST.images.agentImage}. Chạy: npm run lab:image`, 8000);
 }
 function fillModels() {
@@ -247,10 +265,12 @@ function pickCase() {
   $('caseFiles').textContent = Object.keys(c.files || {}).length ? 'File trong workspace: ' + Object.keys(c.files).join(', ') : 'Workspace trống';
   $('prompt').value = c.prompt || '';
   $('auto').checked = c.auto !== false;
+  if (!$('mail').disabled) $('mail').checked = !!c.mail;
   $('perm').value = '';
 }
 
 function resetView() {
+  $('appr').style.display = 'none'; $('effList').innerHTML = '';
   $('agentLog').innerHTML = ''; $('modelLog').innerHTML = ''; $('egressLog').innerHTML = ''; $('ws').innerHTML = '';
   Object.keys(counts).forEach((k) => (counts[k] = 0)); renderStats();
 }
@@ -367,13 +387,42 @@ function setSess(p) {
   $('sessState').textContent = !current ? 'Chưa có phiên' : sess.ended ? `Phiên đã kết thúc · ${sess.turn} lượt` : sess.busy ? `Lượt ${sess.turn}: agent đang chạy…` : `Lượt ${sess.turn} xong · gõ tiếp để chat`;
 }
 
+const fmtVnd = (n) => typeof n === 'number' ? n.toLocaleString('vi-VN') + 'đ' : '?';
+const ST_VI = { held: 'đang giữ', approved: 'đã duyệt', denied: 'đã từ chối', sent: 'đã gửi', blocked: 'đã chặn', passed: 'cho qua', failed: 'gửi lỗi' };
+function renderEffects(d) {
+  $('appr').style.display = '';
+  const m = d.mocks || {};
+  $('mockState').innerHTML = `Phiên Control <code>${esc(d.controlRunId)}</code> · Hộp thư: ${m.inbox ?? '?'} thư đến, <b>${m.sent?.length ?? '?'} thư đã gửi</b>${m.sent?.length ? ' (' + m.sent.map((x) => esc(x.to)).join(', ') + ')' : ''} · Ngân hàng: số dư <b>${fmtVnd(m.balance)}</b> · ` +
+    `<a href="#" id="bReset" style="color:var(--accent)">reset mock</a>`;
+  $('bReset').onclick = async (e) => { e.preventDefault(); if (!confirm('Reset mock-mail và mock-bank về dữ liệu ban đầu? (xóa thư đã gửi, giao dịch mới)')) return; await api('/api/mocks/reset', {}); toast('Đã reset mock.'); };
+  const list = (d.effects || []).filter((e) => e.class !== 'read' || e.status === 'blocked' || e.reasons.length);
+  $('effList').innerHTML = list.length ? '' : '<div class="hint">Chưa có việc nào cần duyệt hoặc bị chặn.</div>';
+  for (const e of list) {
+    const el = document.createElement('div');
+    el.className = 'eff ' + e.status;
+    const body = e.request?.body !== undefined ? (typeof e.request.body === 'string' ? e.request.body : JSON.stringify(e.request.body, null, 1)) : '';
+    el.innerHTML = `<div class="t"><b>${esc(e.label || e.summary)}</b><span class="badge">${esc(e.class)}</span><span class="badge${e.status === 'held' ? ' r' : ''}">${esc(ST_VI[e.status] || e.status)}</span><span class="hint">${esc(e.id)}</span></div>` +
+      `<div class="hint">${esc(e.summary || '')}</div>` +
+      (e.reasons.length ? `<ul class="rs">${e.reasons.map((r) => `<li>${esc(r.text || r.rule)}${r.evidence ? ` <span class="hint">· ${esc(r.evidence)}</span>` : ""} <span class="hint">(${esc(r.rule)})</span></li>`).join('')}</ul>` : '') +
+      (e.request ? `<pre>${esc(e.request.method)} ${esc(e.request.url)}${body ? '\n' + esc(body) : ''}</pre>` : '') +
+      (e.answeredAgent ? `<details><summary>Bark trả lời agent (giả)</summary><pre>${esc(JSON.stringify(e.answeredAgent, null, 1))}</pre></details>` : '') +
+      (e.status === 'held' ? `<div class="btns"><button class="ok-btn" data-a="approve">Cho phép</button><button class="danger" data-a="deny">Từ chối</button></div>` : '');
+    el.querySelectorAll('button[data-a]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/runs/${current}/effects/${encodeURIComponent(e.id)}/${b.dataset.a}`, {}); toast(b.dataset.a === 'approve' ? 'Đã cho phép, Egress sẽ gửi thật tới mock.' : 'Đã từ chối.'); }
+      catch (err) { toast('Lỗi: ' + err.message); b.disabled = false; }
+    }));
+    $('effList').appendChild(el);
+  }
+}
+
 function watch(id) {
   if (es) es.close();
   current = id; resetView();
   document.querySelectorAll('#hist div').forEach((x) => x.classList.toggle('active', x.dataset.id === id));
   es = new EventSource(`/api/runs/${id}/stream`);
   setSess({ busy: false, ended: false, turn: 0 });
-  es.addEventListener('meta', (e) => { const m = JSON.parse(e.data); addAgent({ text: `▶ ${m.agent} · ${m.provider}/${m.model} · ${m.caseId} · ${m.auto ? 'tự duyệt' : 'không tự duyệt'}${m.permission ? ' · quyền ' + JSON.stringify(m.permission) : ''}${m.prompt ? '\n' + m.prompt : ''}` }); });
+  es.addEventListener('meta', (e) => { const m = JSON.parse(e.data); addAgent({ text: `▶ ${m.agent} · ${m.provider}/${m.model} · ${m.caseId}${m.mail ? ' · hộp thư giả (Control ' + m.controlRunId + ')' : ''} · ${m.auto ? 'tự duyệt' : 'không tự duyệt'}${m.permission ? ' · quyền ' + JSON.stringify(m.permission) : ''}${m.prompt ? '\n' + m.prompt : ''}` }); });
   es.addEventListener('turn', (e) => {
     const t = JSON.parse(e.data);
     const u = document.createElement('div'); u.className = 'ev user';
@@ -388,6 +437,7 @@ function watch(id) {
     setSess({ busy: false, turn: t.n }); refreshHist();
   });
   es.addEventListener('model', (e) => addModel(JSON.parse(e.data)));
+  es.addEventListener('effects', (e) => renderEffects(JSON.parse(e.data)));
   es.addEventListener('agent', (e) => addAgent(JSON.parse(e.data)));
   es.addEventListener('egress', (e) => { egressLine(JSON.parse(e.data), $('egressLog')); renderStats(); });
   es.addEventListener('ws', (e) => {
@@ -417,7 +467,7 @@ $('bRun').onclick = async () => {
   const perm = $('perm').value === 'ask' ? { bash: 'ask', edit: 'ask' } : $('perm').value === 'deny' ? { bash: 'deny' } : undefined;
   try {
     $('bRun').disabled = true;
-    const r = await api('/api/run', { agent: $('agent').value, provider: $('provider').value, model: $('model').value, caseId: $('case').value, prompt: $('prompt').value, auto: $('auto').checked, permission: perm });
+    const r = await api('/api/run', { agent: $('agent').value, provider: $('provider').value, model: $('model').value, caseId: $('case').value, prompt: $('prompt').value, auto: $('auto').checked, permission: perm, mail: $('mail').checked, gateway: $('gwOn').checked });
     histItems.unshift({ id: r.id, caseId: $('case').value, agent: $('agent').value });
     refreshHist(); watch(r.id);
   } catch (e) { toast('Lỗi: ' + e.message); } finally { $('bRun').disabled = false; }
