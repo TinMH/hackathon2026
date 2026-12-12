@@ -6,7 +6,7 @@ Express 5 + TypeScript · React 19 + Vite + Tailwind 4 + shadcn/ui · React Rout
 ```bash
 npm install          # Node >= 22.13 (khuyên dùng 24)
 npm run seed         # nạp dữ liệu demo
-npm run dev          # API :3000 + web :5173
+npm run dev          # API :3001 + web :5173
 ```
 Mở http://localhost:5173. Máy khác cùng LAN: `http://<IP-máy>:5173`.
 
