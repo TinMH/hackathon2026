@@ -35,7 +35,7 @@ const THRESHOLD = Number(process.env.BARK_THRESHOLD_VND) || DEFAULT_THRESHOLD_VN
 
 function runRowOrThrow(id: string): Record<string, unknown> {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Run ${id} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy phiên ${id}`);
   return row;
 }
 
@@ -149,7 +149,7 @@ router.post('/effects/:id/sent', (req, res) => {
   const { id } = req.params as { id: string };
   const body = SentBody.parse(req.body);
   const row = db.prepare('SELECT * FROM effects WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Effect ${id} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy việc ${id}`);
   const current = rowToEffect(row);
   if (current.status === 'sent') {
     res.status(204).end();

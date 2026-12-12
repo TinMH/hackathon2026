@@ -8,13 +8,13 @@ export const router = Router();
 
 function getEffectRowOrThrow(id: string): Record<string, unknown> {
   const row = db.prepare('SELECT * FROM effects WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Effect ${id} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy việc ${id}`);
   return row;
 }
 
 function assertRunMutable(runId: string): void {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Run ${runId} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy phiên ${runId}`);
   const run = rowToRun(row);
   // Duyệt cuối phiên: phiên `ended` vẫn được duyệt; chỉ chặn khi đã quay lại.
   if (run.status === 'rolled_back') {
