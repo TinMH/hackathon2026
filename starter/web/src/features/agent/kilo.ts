@@ -4,7 +4,8 @@ export type KiloChange = { path: string; kind: 'added' | 'modified' | 'deleted' 
 export type KiloEvent =
   | { type: 'text'; text: string; messageId?: string }
   | { type: 'tool'; id: string; kind: string; title: string; path?: string; failed?: boolean }
-  | { type: 'ask'; askId: string; kind: string; title: string; command?: string; description?: string }
+  | { type: 'ask'; askId: string; kind: string; title: string; command?: string; description?: string; reasons?: string[] }
+  | { type: 'auto'; command?: string }
   | { type: 'end'; stopReason: string; changes: KiloChange[] }
   | { type: 'error'; message: string };
 

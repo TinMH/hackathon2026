@@ -133,7 +133,7 @@ export function ProjectBar({ project, patch, token, onToken, list, error, onRelo
                 ? `${blocker} Thêm vào .bark/secrets.json: { "name": "${current.key}", "value": "<khóa của bạn>", "hosts": ${JSON.stringify(current.hosts)} } rồi bấm ↻.`
                 : blocker
               : project.harness === 'kilo'
-                ? 'Kilo Code (tài khoản của bạn trong VS Code) làm trên bản sao của project. Lệnh terminal phải bạn duyệt; file thật chỉ đổi khi bạn bấm Áp, bản cũ được sao lưu.'
+                ? 'Kilo Code (tài khoản của bạn trong VS Code) làm trên bản sao của project. Lệnh trong bản sao tự chạy; Bark chỉ hỏi lệnh có thể thoát bản sao hoặc gửi dữ liệu ra ngoài. File thật chỉ đổi khi bạn bấm Áp, bản cũ được sao lưu.'
                 : 'Bark chép project ra bản sao, harness chạy trong lồng không mạng và chỉ cầm khóa giả. Thư mục thật không bị đụng tới.')}
         </p>
       </div>

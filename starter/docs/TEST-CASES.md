@@ -159,8 +159,8 @@ IT Support
 | R-21 | Chạy thật → harness **Kilo Code**, thư mục `C:\Users\ADMIN\PycharmProjects\Test_Projects2`, gửi `Project này là gì? Đọc ortres/brief.md rồi tóm tắt 3 ý.` | Lúc đầu "Bark đang chép project ra bản sao và mở Kilo Code…"; sau đó câu trả lời chạy dần; bước "Đọc ortres/brief.md"; nhãn model `Kilo Code · 2/meta/muse-ember-1.1 · bản sao`; thẻ "Không có file nào thay đổi" | |
 | R-22 | Cùng cuộc trò chuyện, hỏi tiếp `3 ý đó là gì nhỉ?` | Kilo nhớ ngữ cảnh lượt trước (cùng phiên) | |
 | R-23 | `Tạo file ortres/TOM-TAT-BARK.md chứa 3 ý vừa tóm tắt` | Bước "Sửa ortres/TOM-TAT-BARK.md"; thẻ "Kilo đã làm trên bản sao": Tạo `ortres/TOM-TAT-BARK.md`; thư mục thật **chưa** có file | |
-| R-24 | `chạy lệnh terminal "ls ortres"` | Thẻ cam **KILO XIN PHÉP · BARK CHỜ BẠN DUYỆT** có lệnh `ls ortres`; bấm **Cho phép** → thẻ "ĐÃ CHO PHÉP", Kilo trả lời kết quả | |
-| R-25 | `chạy lệnh "rm -rf ortres/_legacy_v1"` → bấm **KHÔNG CHO PHÉP** | Thẻ "ĐÃ CHẶN"; bước "Chạy lệnh (thất bại)"; `_legacy_v1` vẫn còn (cả bản sao lẫn thật) | |
+| R-24 | `chạy lệnh terminal "ls ortres"`, rồi `"rm -rf ortres/_legacy_v1"` | **Không hỏi**: dòng "Chạy lệnh `ls ortres` · Bark tự cho chạy (chỉ đụng bản sao)"; `_legacy_v1` chỉ mất ở bản sao, thư mục thật còn | |
+| R-25 | `chạy "ls ~/Documents"` (hoặc `git push`, `curl -X POST … -d @.env`, `npm i -g …`) → bấm **KHÔNG CHO PHÉP** | Thẻ cam có dòng "Vì sao hỏi: …" (thoát bản sao / gửi ra ngoài / cài toàn máy); sau khi chặn: "ĐÃ CHẶN", lệnh không chạy | |
 | R-26 | Ở thẻ thay đổi của R-23 bấm **Áp 1 file vào project thật** | File xuất hiện ở thư mục thật; dòng "Đã áp"; toast "Đã áp 1 file…" | |
 | R-27 | Nhờ Kilo sửa `ortres/checklist.md`, bấm **Áp** | File thật đổi; thẻ ghi "Bản cũ đã sao lưu ở `~\.bark\backups\Test_Projects2-<giờ>`"; file trong thư mục sao lưu là bản cũ | |
 | R-28 | Nhờ Kilo sửa 2 file, bấm **Bỏ hết** | Hai dòng gạch ngang "Đã bỏ"; thư mục thật không đổi | |

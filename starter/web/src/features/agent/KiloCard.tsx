@@ -52,6 +52,8 @@ export function KiloCard({ turn, onAsk, onApply, onDiscard }: Props) {
               <StepIcon kind={s.kind} />
               <span>
                 {VERB[s.kind] ?? s.title} {s.path && <code className="font-draft-mono text-[11px] text-draft-ink">{s.path}</code>}
+                {s.command && <code className="font-draft-mono text-[11px] text-draft-ink">{s.command}</code>}
+                {s.auto && <span className="text-draft-safe"> · Bark tự cho chạy (chỉ đụng bản sao)</span>}
                 {s.failed && ' (thất bại)'}
               </span>
             </li>
@@ -74,7 +76,11 @@ export function KiloCard({ turn, onAsk, onApply, onDiscard }: Props) {
           <div className="px-3 py-2">
             <p className="text-draft-ink">{a.description ?? (a.kind === 'execute' ? 'Chạy lệnh terminal' : a.title)}</p>
             {a.command && <pre className="mt-1.5 overflow-x-auto rounded-lg bg-draft-ink px-2.5 py-1.5 font-draft-mono text-xs text-draft-paper">{a.command}</pre>}
-            <p className="mt-1.5 text-xs text-draft-muted">Lệnh chạy trên máy bạn, trong thư mục bản sao. Bark không tự cho phép lệnh terminal vì nó có thể đụng tới ngoài bản sao.</p>
+            <ul className="mt-1.5 space-y-0.5 text-xs text-draft-muted">
+              {(a.reasons?.length ? a.reasons : ['Thao tác này có thể đụng tới ngoài bản sao.']).map((r) => (
+                <li key={r}>Vì sao hỏi: {r}</li>
+              ))}
+            </ul>
           </div>
           {a.status === 'pending' && (
             <footer className="flex flex-wrap gap-2 px-3 pb-3">

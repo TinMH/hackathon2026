@@ -240,9 +240,10 @@ export default function ChatPage() {
             if (i >= 0) turn.steps[i] = { ...turn.steps[i], failed: e.failed };
             else turn.steps.push({ id: e.id, kind: e.kind, title: e.title, path: e.path, failed: e.failed });
           } else if (e.type === 'ask') {
-            turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, status: 'pending' });
+            turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, reasons: e.reasons, status: 'pending' });
             requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
-          } else if (e.type === 'end') turn.changes = e.changes;
+          } else if (e.type === 'auto') turn.steps.push({ id: `auto-${turn.steps.length}`, kind: 'execute', title: 'Chạy lệnh', command: e.command, auto: true });
+          else if (e.type === 'end') turn.changes = e.changes;
           else if (e.type === 'error') text += `\n\n_Lỗi: ${e.message}_`;
           soon();
         }, ctrl.signal);

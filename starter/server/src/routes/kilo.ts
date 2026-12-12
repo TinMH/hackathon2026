@@ -9,8 +9,8 @@
 // An toàn:
 // - Kilo chạy với cwd là bản sao trong ~/.bark/workspaces; thư mục thật chỉ đổi khi người dùng bấm Áp.
 // - Trước khi áp, file thật bị ghi đè / xóa được chép vào ~/.bark/backups/<sid>-<giờ> để lấy lại.
-// - Kilo bị ép xin phép trước mỗi lệnh terminal / tải web (KILO_CONFIG_CONTENT) và bị cấm đụng thư mục ngoài bản sao.
-//   Yêu cầu xin phép hiện thành thẻ duyệt trong chat: người dùng bấm Cho phép / Không cho phép.
+// - Mọi lệnh terminal / tải web của Kilo đi qua Bark (KILO_CONFIG_CONTENT); cấm thư mục ngoài bản sao.
+//   Lệnh chỉ đụng bản sao: Bark tự cho chạy. Lệnh rủi ro (thoát bản sao, gửi ra ngoài, đổi máy): thẻ duyệt trong chat.
 //   POST /api/kilo/session/:sid/permission { askId, allow }
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -21,6 +21,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
+import { commandRisk } from '../services/command-risk.js';
 
 export const router = Router();
 
@@ -103,15 +104,27 @@ function attach(s: Session): void {
           reply(s, m.id, { outcome: { outcome: 'cancelled' } });
           continue;
         }
+        const command = typeof call.rawInput?.command === 'string' ? call.rawInput.command : undefined;
+        const kind = String(call.kind ?? 'other');
+        // Bark chỉ hỏi khi đáng hỏi: lệnh chỉ đụng bản sao thì tự cho chạy (như full access), lệnh có thể
+        // thoát bản sao / gửi dữ liệu ra ngoài / đổi máy thì dừng lại chờ người dùng.
+        const risk = kind === 'execute' ? commandRisk(command, s.copy) : { ask: true as const, reasons: ['Tải nội dung từ mạng.'] };
+        if (!risk.ask) {
+          const allow = options.find((o) => o.kind === 'allow_once') ?? options[0];
+          reply(s, m.id, { outcome: { outcome: 'selected', optionId: allow.optionId } });
+          s.sink({ type: 'auto', command });
+          continue;
+        }
         const askId = randomBytes(4).toString('hex');
         s.asks.set(askId, { rpcId: m.id, options });
         s.sink({
           type: 'ask',
           askId,
-          kind: String(call.kind ?? 'other'),
+          kind,
           title: String(call.title ?? 'thao tác'),
-          command: typeof call.rawInput?.command === 'string' ? call.rawInput.command : undefined,
+          command,
           description: typeof call.rawInput?.description === 'string' ? call.rawInput.description : undefined,
+          reasons: risk.reasons,
         });
       } else if (m.method === 'session/update') {
         s.sink?.(m.params?.update ?? {});
@@ -251,7 +264,7 @@ router.post('/session/:sid/prompt', requireToken('ui'), async (req, res) => {
   const send = stream(res);
   const tools = new Map<string, { title: string; kind: string; path?: string }>();
   s.sink = (u) => {
-    if (u.type === 'ask') return send(u);
+    if (u.type === 'ask' || u.type === 'auto') return send(u);
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') send({ type: 'text', text: u.content.text, messageId: u.messageId });
     else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
       const prev = tools.get(u.toolCallId) ?? { title: '', kind: '' };
