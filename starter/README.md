@@ -35,7 +35,7 @@ Trước mỗi lần chạy kịch bản, đưa mọi thứ về trạng thái �
 npm run demo:reset   # reset 4 mock, xóa sổ cái (kể cả r-demo), xóa volume/container đúng tiền tố, tạo khóa giả lập
 ```
 
-> Lưu ý thứ tự: `demo:reset` xóa sạch SQLite kể cả phiên seed `r-demo`. Muốn xem `r-demo`, chạy `npm run seed` **sau** `demo:reset` rồi khởi động lại `npm run dev` nếu cần; link `/review/r-demo#t=…` mở trước `demo:reset` sẽ báo 404. Demo chính dùng link do `bark run` in ra nên không phụ thuộc `r-demo`.
+> Lưu ý thứ tự: `demo:reset` xóa sạch SQLite kể cả phiên seed `r-demo`. Muốn xem `r-demo`, chạy `npm run seed` **sau** `demo:reset` rồi khởi động lại `npm run dev` nếu cần; link `/review/r-demo#t=…` mở **sau** `demo:reset` (khi chưa `seed` lại) sẽ báo 404. Demo chính dùng link do `bark run` in ra nên không phụ thuộc `r-demo`.
 > `npm install` trên npm 11 có thể cảnh báo `esbuild` postinstall chưa được duyệt — không ảnh hưởng chạy demo, cứ tiếp tục các bước trên.
 
 ## Chạy kịch bản demo
