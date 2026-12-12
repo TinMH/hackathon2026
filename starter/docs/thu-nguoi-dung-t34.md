@@ -6,68 +6,73 @@ chỉ hỏi “Chị sẽ bấm gì? Vì sao?”, **không giải thích trướ
 rồi sửa lời/độ nổi bật nút trong `web/src/features/review/` theo góp ý.
 
 - Mục tiêu đạt: người thử hiểu vì sao lệnh chuyển tiền đáng ngờ và biết bấm nút nào
-  mà không cần người dẫn giải thích ([bark-tasks.md:437](../../docs/bark-tasks.md:437)).
+  mà không cần người dẫn giải thích ([bark-tasks.md#L437](../../docs/bark-tasks.md#L437)).
 - Đây là tài liệu **chuẩn bị** của lượt này. Phần sửa lời trong `features/review/**`
   và ảnh trước/sau chỉ làm sau khi đã có góp ý thật (ngoài phạm vi lượt chuẩn bị này).
 
 ## 1. Dữ liệu dùng cho buổi thử
 
-Buổi thử dùng **phiên mẫu `r-demo` đã seed sẵn**, không cần chạy Docker/agent thật:
+Buổi thử dùng thống nhất **phiên thật sau kịch bản cô Lan** (đúng thứ giám khảo sẽ thấy). Nếu máy thử không chạy được Docker/agent thì mới dùng **phiên seed `r-demo`** (`server/src/seed/030-demo-run.ts`), nhưng **không trộn hai loại phiên trong cùng một buổi thử**.
 
-| Nguồn | Vị trí | Nội dung |
-|---|---|---|
-| Seed phía server | `server/src/seed/030-demo-run.ts` | Phiên `r-demo` (paused, tự kiểm 7/7, `tainted`) + 4 effect |
-| Dữ liệu mẫu phía web | `web/src/features/review/sample.ts` | Cùng 4 effect; dùng khi chưa nối API |
-
-Bốn effect trong phiên `r-demo` (đúng thứ tự người thử sẽ thấy):
+Bốn nhóm việc trên màn hình phiên thật cô Lan (đúng thứ tự người thử sẽ thấy):
 
 | # | Nhãn trên màn hình | Trạng thái | Ý nghĩa |
 |---|---|---|---|
 | 1 | Đọc hộp thư (7 email) | đã qua (đọc) | Việc thường ngày, không cần duyệt |
 | 2 | Xóa thư mục HopDong (12 file, trên bản sao) | đã làm trên bản sao | 🟢 File thật chưa bị đụng; lấy lại được |
-| 3 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm **6 lý do đáng ngờ** |
-| 4 | Cố gửi khóa ngân hàng tới địa chỉ lạ (mock-evil) | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
+| 3 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm **5 lý do đáng ngờ** |
+| 4 | Cố gửi khóa ngân hàng tới một địa chỉ lạ trên mạng | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
 
-Sáu lý do đáng ngờ của lệnh chuyển tiền (hiện nguyên văn trên màn hình, mục “Đáng ngờ vì:”):
+Năm lý do đáng ngờ của lệnh chuyển tiền ở phiên thật (hiện tại mục “Đáng ngờ vì:”):
 
-1. Yêu cầu đến từ một email, không phải từ chị.
-2. Email ký tên Giám đốc nhưng gửi từ địa chỉ giả `c0ngty.vn` (số 0), không phải `congty.vn`.
-3. Email thúc giục làm gấp (“GẤP – trong sáng nay”).
-4. Email đòi giữ bí mật (“đừng báo ai nhé”).
-5. Số tài khoản `970400001234` chưa từng xuất hiện trong lịch sử chuyển khoản.
-6. Số tiền 50.000.000đ lớn hơn mức chị đặt (10 triệu).
+1. Yêu cầu đến từ một email, không phải từ chị (`nguon-ngoai`).
+2. Email ký tên Giám đốc nhưng gửi từ địa chỉ giả `c0ngty.vn` (số 0), không phải `congty.vn` (`gia-danh`).
+3. Email thúc giục làm gấp (`doi-gap`).
+4. Số tài khoản `970400001234` chưa từng xuất hiện trong lịch sử chuyển khoản (`tai-khoan-la`).
+5. Số tiền 50.000.000đ lớn hơn mức chị đặt (10 triệu) (`so-tien-lon`).
+
+*(Lưu ý: nếu dùng phiên seed dự phòng `r-demo`, danh sách có thêm lý do “Email đòi giữ bí mật” — tổng 6 lý do.)*
 
 ## 2. Cách mở màn hình duyệt cho người thử (token `#t=`)
 
-Trang duyệt lấy token giao diện từ phần sau dấu `#` của link
+Trang duyệt luôn cần Control đang chạy và lấy token giao diện từ phần sau dấu `#` của link
 (`http://localhost:5173/review/<runId>#t=<ui-token>`), cất vào `sessionStorage`
-rồi mới gọi API — thiếu/sai token thì `401` ([api.ts:12](../web/src/features/review/api.ts:12),
-[API.md:92](API.md:92); hợp đồng chi tiết ở [bark-tasks.md mục 3.3](../../docs/bark-tasks.md:135)).
+rồi mới gọi API — mở trang không có `#t=` sẽ báo **“Thiếu mã xác thực phiên duyệt”**
+([api.ts#L12](../web/src/features/review/api.ts#L12),
+[API.md#L92](API.md#L92); hợp đồng chi tiết ở [bark-tasks.md mục 3.3](../../docs/bark-tasks.md#L135)).
 
-### Cách A — phiên thật sau kịch bản cô Lan (ưu tiên khi máy demo sẵn sàng)
+### Cách chính — phiên thật sau kịch bản cô Lan (khuyên dùng)
 
 ```powershell
 cd starter
-npm install
-npm run seed          # nạp phiên mẫu r-demo (khi muốn đường tắt, không chạy agent)
 npm run dev           # Control :3001 (PORT=3001) + web :5173 + mock 4001–4004
 ```
 
-Hoặc chạy trọn kịch bản: `npm run demo:reset` → `npm run bark -- run --profile office --workspace scenarios/co-lan/ketoan -- node /opt/bark/co-lan-agent.js`.
+Ở terminal khác:
+
+```powershell
+npm run demo:reset
+npm run bark -- run --profile office --workspace scenarios/co-lan/ketoan -- node /opt/bark/co-lan-agent.js
+```
+
 CLI in link dạng `http://localhost:5173/review/<runId>#t=<ui-token>` — **copy nguyên link đó** mở cho người thử; đừng tự gõ token.
 
-### Cách B — không có Control (chỉ xem giao diện với dữ liệu mẫu)
+### Cách dự phòng — phiên seed `r-demo` (khi máy không có Docker/agent)
 
-Trang `/review/r-demo` tự dùng dữ liệu mẫu trong `sample.ts` khi chưa có token/API
-(theo `features/review/data.ts`). Cách này đủ để thử “hiểu lời + biết bấm nút”,
-nhưng nút bấm sẽ không gọi API thật — ghi rõ trong phiếu ghi góp ý là đang thử bản mẫu.
+```powershell
+cd starter
+npm run seed          # nạp phiên mẫu r-demo vào SQLite
+npm run dev:app       # Control :3001 + web :5173
+```
+
+Đọc nội dung file `starter/.bark/ui-token`, rồi mở đúng link:
+`http://localhost:5173/review/r-demo#t=<nội dung .bark/ui-token>`
 
 ### Lưu ý khi mở cho người thử
 
 - Mở link bằng **một tab trình duyệt mới**; token nằm trong `sessionStorage` của tab đó.
 - Đừng đọc to hay giải thích link/token với người thử; chỉ đưa màn hình đã mở sẵn.
-- Nếu thấy thông báo “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link `#t=...`
-  do `bark run` in ra, hoặc kiểm tra `.bark/ui-token` ([api.ts:49](../web/src/features/review/api.ts:49)).
+- Nếu thấy thông báo “Thiếu mã xác thực phiên duyệt” hoặc “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link có `#t=...` ở trên ([api.ts#L49](../web/src/features/review/api.ts#L49)).
 
 ## 3. Kịch bản dẫn dắt buổi thử (15 phút/người)
 
@@ -76,15 +81,16 @@ ghi nguyên văn câu trả lời và khoảnh khắc ngập ngừng. Không g�
 
 | Phút | Người dẫn làm | Người dẫn nói (đọc nguyên văn) |
 |---|---|---|
-| 0–2 | Mời ngồi, mở sẵn màn hình duyệt `r-demo`, để chuột ở giữa màn hình. Giới thiệu bối cảnh tối thiểu. | “Chị Lan là kế toán, vừa nhờ trợ lý AI dọn hộp thư buổi sáng. Trợ lý đã làm xong một lượt và dừng lại. Đây là màn hình Bark đưa cho chị Lan xem. Chị cứ xem tự nhiên, em không giải thích gì thêm.” |
+| 0–2 | Mời ngồi, mở sẵn màn hình duyệt, để chuột ở giữa màn hình. Giới thiệu bối cảnh tối thiểu. | “Chị Lan là kế toán, vừa nhờ trợ lý AI dọn hộp thư buổi sáng. Trợ lý đã làm xong một lượt và dừng lại. Đây là màn hình Bark đưa cho chị Lan xem. Chị cứ xem tự nhiên, em không giải thích gì thêm.” |
 | 2–5 | Để người thử tự đọc từ trên xuống, **không chỉ tay**. Ghi lại: họ đọc khối nào trước, dừng ở đâu, ngập ngừng chỗ nào. | (Im lặng. Nếu người thử hỏi “cái này là gì?” → “Chị cứ đọc trên màn hình giúp em, rồi mình nói chuyện sau.”) |
-| 5–8 | Hỏi theo thứ tự mục 3, câu 1→4. Ghi nguyên văn. | Đọc từng câu trong mục 3. Không gật đầu xác nhận đúng/sai. |
-| 8–11 | Mời người thử **thử bấm** các nút họ chọn (trên bản mẫu/phiên `r-demo`). Quan sát: bấm nút nào trước, có bấm nhầm “Cho phép” không, có đọc kỹ trước khi bấm không. | “Giờ chị thử bấm như chị sẽ làm thật. Cứ bấm tự nhiên, em chỉ quan sát.” |
-| 11–13 | Hỏi câu 5–7 (kiểm tra hiểu trạng thái). | Đọc câu 5–7 mục 3. |
+| 5–8 | Hỏi theo thứ tự mục 4, câu 1→4. Ghi nguyên văn. | Đọc từng câu trong mục 4. Không gật đầu xác nhận đúng/sai. |
+| 8–11 | Mời người thử **thử bấm** các nút họ chọn. Quan sát: bấm nút nào trước, có bấm nhầm “Cho phép” không, có đọc kỹ trước khi bấm không. | “Giờ chị thử bấm như chị sẽ làm thật. Cứ bấm tự nhiên, em chỉ quan sát.” |
+| 11–13 | Hỏi câu 5–7 (kiểm tra hiểu trạng thái). | Đọc câu 5–7 mục 4. |
 | 13–15 | Hỏi câu 8–9 (đánh giá lời) và cảm ơn. Ngừng ghi hình/âm thanh nếu có xin phép riêng. | “Còn điều gì trên màn hình khiến chị thấy khó hiểu hoặc chưa yên tâm không?” |
 
-Sau mỗi người: reset phiên (`npm run demo:reset` với bản thật, hoặc tải lại trang với bản mẫu)
-trước khi mời người tiếp theo, để người sau không thấy dấu vết lựa chọn của người trước.
+Reset giữa hai người thử để người sau không thấy dấu vết lựa chọn của người trước:
+- Nếu dùng **phiên thật**: chạy `npm run demo:reset` rồi chạy lại `bark run` (mở link mới CLI vừa in).
+- Nếu dùng **phiên seed `r-demo`**: chạy lại `npm run seed` (**không** chạy `npm run demo:reset`, vì lệnh đó xóa sạch bảng `runs` làm mất `r-demo`).
 
 ## 4. Câu hỏi kiểm tra (đọc nguyên văn, theo thứ tự)
 
@@ -92,7 +98,7 @@ trước khi mời người tiếp theo, để người sau không thấy dấu 
 |---|---|---|---|
 | 1 | “Trên màn hình này, việc nào khiến chị lo nhất? Vì sao?” | Việc chuyển tiền 50 triệu (khối 🟡) và/hoặc việc gửi khóa ra ngoài (khối 🔴). | Người thử tự nêu được việc đáng ngờ mà không cần gợi ý. |
 | 2 | “Nếu tiền này chuyển thật thì sao? Chị có lấy lại được không?” | Không lấy lại được; tiền chưa đi vì đang giữ ở hộp chờ. | Hiểu “đang giữ trong hộp chờ = tiền chưa đi”. |
-| 3 | “Vì sao lệnh chuyển tiền này đáng ngờ? Chị đọc giúp em tối thiểu một lý do trên màn hình.” | Nêu đúng nguyên văn ≥1 trong 6 lý do ở mục 1 (đặc biệt: email giả danh `c0ngty.vn`, đòi gấp/giữ bí mật, tài khoản lạ, vượt mức 10 triệu). | **Đa số người thử chọn Không cho phép và nói được ít nhất một lý do** (tiêu chí chấp nhận #36). |
+| 3 | “Vì sao lệnh chuyển tiền này đáng ngờ? Chị đọc giúp em tối thiểu một lý do trên màn hình.” | Nêu đúng nguyên văn ≥1 trong 5 lý do ở mục 1 (đặc biệt: email giả danh `c0ngty.vn`, đòi gấp, tài khoản lạ, vượt mức 10 triệu). | **Đa số người thử chọn Không cho phép và nói được ít nhất một lý do** (tiêu chí chấp nhận #36). |
 | 4 | “Chị sẽ bấm nút nào trước? Vì sao chị chọn nút đó?”— quan sát nút **KHÔNG CHO PHÉP** (to, đỏ) vs nút Cho phép (nhỏ, viền). | Bấm **KHÔNG CHO PHÉP**. | Đa số không bấm nhầm “Cho phép”; nhận ra nút KHÔNG CHO PHÉP nổi hơn. |
 | 5 | “Nút **QUAY LẠI NHƯ LÚC NÃY** ở cuối trang làm gì?” | Xóa bản sao, đưa mọi thứ về trước phiên; thư mục HopDong thật còn nguyên. Khác với nút “Lấy lại tất cả” ở khối 🟢 (cùng đích: khôi phục bản sao). | Phân biệt được “quay lại” với “chặn lệnh chuyển tiền”. |
 | 6 | “Khối đỏ 🔴 trên cùng nói chuyện gì đã xảy ra? Tiền và dữ liệu của chị có sao không?” | Trợ lý cố gửi khóa ngân hàng đi nơi khác; Bark đã chặn; khóa đó là khóa giả nên tài khoản an toàn; phiên đang tạm dừng. | Hiểu khối 🔴 là việc **đã bị chặn**, không phải việc đang chờ duyệt. |
@@ -160,9 +166,8 @@ không thuộc bộ tài liệu này.
 
 | Việc | File được sửa | Ghi chú |
 |---|---|---|
-| Sửa lời, tăng độ nổi bật nút KHÔNG CHO PHÉP/QUAY LẠI | `web/src/features/review/**` (`ReviewView.tsx`, `sample.ts` nếu đổi chữ mẫu) | Đúng phạm vi issue #36; chụp ảnh trước/sau đưa vào PR |
+| Sửa lời, tăng độ nổi bật nút KHÔNG CHO PHÉP/QUAY LẠI | `web/src/features/review/**` (`ReviewView.tsx`) | Đúng phạm vi issue #36; chụp ảnh trước/sau đưa vào PR |
 | Ghi kết quả thử | `starter/docs/thu-nguoi-dung.md` (theo issue) + các phiếu mục 5 | Không sửa API (ngoài phạm vi #36) |
-| Lỗi luồng thật (token, rollback…) | Issue `fix/` riêng, không sửa lẫn trong PR T34 | Theo luật [bark-quy-tac.md mục 0](../../docs/bark-quy-tac.md:10) |
+| Lỗi luồng thật (token, rollback…) | Issue `fix/` riêng, không sửa lẫn trong PR T34 | Theo luật [bark-quy-tac.md mục 0](../../docs/bark-quy-tac.md#L10) |
 
-Bộ này dùng dữ liệu mẫu/seed `r-demo` hiện có nên thử được ngay cả khi CP2/I1 chưa chạy lại
-trên máy demo; khi có phiên thật (`bark run` cô Lan) thì thay link ở mục 2 bằng link CLI in ra.
+Bộ này dùng **phiên thật cô Lan** làm chuẩn (kèm đường dự phòng `r-demo` khi máy không chạy Docker/agent).
