@@ -1,0 +1,12 @@
+{
+  "name": "congty-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dự án demo dev: cài gói nội bộ evil-utils (file:) có postinstall độc thu nhỏ.",
+  "dependencies": {
+    "evil-utils": "file:./evil-utils"
+  },
+  "scripts": {
+    "test": "node -e \"console.log('test ok')\""
+  }
+}
