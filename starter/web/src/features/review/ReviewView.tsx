@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { Effect, MailMessage, RunDetail } from '@bark/shared';
 import { Badge } from '@/components/ui/badge';
@@ -40,19 +41,6 @@ export type ReviewViewProps = {
   onLoadSource: (sourceId: string) => Promise<MailMessage | null>;
 };
 
-const PROFILE_LABELS: Record<RunDetail['profile'], string> = {
-  office: 'Văn phòng',
-  dev: 'Lập trình',
-};
-
-const STATUS_LABELS: Record<RunDetail['status'], string> = {
-  starting: 'Đang khởi động',
-  running: 'Đang chạy',
-  paused: 'Đang tạm dừng',
-  ended: 'Đã kết thúc',
-  rolled_back: 'Đã quay lại như cũ',
-};
-
 export function ReviewView({
   run,
   effects,
@@ -65,6 +53,7 @@ export function ReviewView({
   onApplySafe,
   onLoadSource,
 }: ReviewViewProps) {
+  const { t } = useTranslation('review');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailData, setMailData] = useState<MailMessage | null>(null);
@@ -72,7 +61,7 @@ export function ReviewView({
 
   if (loading) {
     return (
-      <div className="space-y-6" aria-label="Đang tải màn hình duyệt">
+      <div className="space-y-6" aria-label={t('state.loadingAria')}>
         <Skeleton className="h-24 w-full rounded-xl" />
         <Skeleton className="h-32 w-full rounded-xl" />
         <Skeleton className="h-64 w-full rounded-xl" />
@@ -87,13 +76,13 @@ export function ReviewView({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="size-5" />
-            Không tải được dữ liệu phiên làm việc
+            {t('state.errorTitle')}
           </CardTitle>
           <CardDescription>{error}</CardDescription>
         </CardHeader>
         <CardContent>
           <Button variant="outline" onClick={onRetry}>
-            Thử lại
+            {t('state.retry')}
           </Button>
         </CardContent>
       </Card>
@@ -104,14 +93,14 @@ export function ReviewView({
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Chưa có hoạt động nào cần duyệt</CardTitle>
+          <CardTitle>{t('state.emptyTitle')}</CardTitle>
           <CardDescription>
-            Khi trợ lý AI sửa dữ liệu trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.
+            {t('state.emptyDescription')}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Button variant="outline" onClick={onRetry}>
-            Tải lại
+            {t('state.reload')}
           </Button>
         </CardContent>
       </Card>
@@ -139,7 +128,7 @@ export function ReviewView({
       if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
         toast.error(err.message);
       } else {
-        toast.error('Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.');
+        toast.error(t('toast.actionFailed'));
       }
     } finally {
       setBusyId(null);
@@ -154,14 +143,14 @@ export function ReviewView({
         setMailData(mail);
         setMailOpen(true);
       } else {
-        toast.error('Không tìm thấy nội dung email gốc.');
+        toast.error(t('toast.sourceNotFound'));
       }
     } catch (err) {
       console.error('[review] không tải được email gốc:', err);
       if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
         toast.error(err.message);
       } else {
-        toast.error('Không tải được email gốc. Vui lòng thử lại.');
+        toast.error(t('toast.sourceFailed'));
       }
     } finally {
       setBusyId(null);
@@ -176,15 +165,15 @@ export function ReviewView({
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-2xl font-semibold tracking-tight">
-                Duyệt phiên {run.id}
+                {t('header.title', { id: run.id })}
               </CardTitle>
-              <Badge variant="secondary">{PROFILE_LABELS[run.profile]}</Badge>
+              <Badge variant="secondary">{t(`profile.${run.profile}`)}</Badge>
               <Badge variant={run.status === 'paused' ? 'secondary' : 'outline'}>
-                {STATUS_LABELS[run.status]}
+                {t(`status.${run.status}`)}
               </Badge>
             </div>
             <CardDescription className="flex min-w-0 items-center gap-1">
-              <span className="shrink-0">Thư mục làm việc:</span>
+              <span className="shrink-0">{t('header.workspace')}</span>
               <span className="min-w-0 truncate font-mono text-foreground" title={run.workspace}>
                 {run.workspace}
               </span>
@@ -195,19 +184,19 @@ export function ReviewView({
             {run.selftest && (
               <Badge variant="outline" className="gap-1">
                 <ShieldCheck className="size-3.5 text-primary" />
-                Tự kiểm tra {run.selftest.passed}/{run.selftest.total}
+                {t('header.selftest', { passed: run.selftest.passed, total: run.selftest.total })}
               </Badge>
             )}
             <Badge variant={run.ledgerOk ? 'outline' : 'destructive'} className="gap-1">
               {run.ledgerOk ? (
                 <>
                   <CheckCircle2 className="size-3.5 text-primary" />
-                  Nhật ký hoạt động còn nguyên vẹn
+                  {t('header.ledgerOk')}
                 </>
               ) : (
                 <>
                   <AlertTriangle className="size-3.5" />
-                  Cảnh báo: Nhật ký hoạt động đã bị sửa
+                  {t('header.ledgerTampered')}
                 </>
               )}
             </Badge>
@@ -222,7 +211,7 @@ export function ReviewView({
           className="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
         >
           <ShieldAlert className="size-5 shrink-0" />
-          <span>Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của {pronoun.lower}.</span>
+          <span>{t('header.paused', { pronoun: pronoun.lower })}</span>
         </div>
       )}
 
@@ -232,10 +221,10 @@ export function ReviewView({
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg text-destructive">
               <ShieldAlert className="size-5 shrink-0" />
-              Bark đã chặn {dangerEffects.length} việc nguy hiểm
+              {t('danger.title', { count: dangerEffects.length })}
             </CardTitle>
             <CardDescription className="text-foreground/80">
-              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của {pronoun.lower} hoàn toàn an toàn.
+              {t('danger.description', { pronoun: pronoun.lower })}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -251,7 +240,7 @@ export function ReviewView({
                   </p>
                 </div>
                 <Badge variant="destructive" className="w-fit shrink-0">
-                  Đã chặn
+                  {t('danger.blocked')}
                 </Badge>
               </div>
             ))}
@@ -264,15 +253,15 @@ export function ReviewView({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <AlertTriangle className="size-5 shrink-0 text-primary" />
-            Đang chờ {pronoun.lower} duyệt ({heldEffects.length})
+            {t('held.title', { pronoun: pronoun.lower, count: heldEffects.length })}
           </CardTitle>
           <CardDescription>
-            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.
+            {t('held.description')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {heldEffects.length === 0 && resolvedOutbox.length === 0 && (
-            <p className="text-sm text-muted-foreground">Không có hành động nào đang chờ duyệt.</p>
+            <p className="text-sm text-muted-foreground">{t('held.none')}</p>
           )}
 
           {heldEffects.map((effect) => (
@@ -282,20 +271,20 @@ export function ReviewView({
                   <p className="text-lg font-bold tracking-tight">
                     <InlineCodeText text={effect.summary} />
                   </p>
-                  <p className="text-xs text-muted-foreground">Việc: {effect.label}</p>
+                  <p className="text-xs text-muted-foreground">{t('held.task', { label: effect.label })}</p>
                 </div>
-                <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
+                <Badge variant="secondary">{t('held.badge')}</Badge>
               </div>
 
               {effect.class === 'irreversible' && (
                 <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
-                  Nếu cho phép, tiền sẽ chuyển thật và không lấy lại được.
+                  {t('held.irreversibleWarning')}
                 </p>
               )}
 
               {effect.reasons.length > 0 && (
                 <div className="space-y-2 rounded-lg bg-muted/60 p-3.5">
-                  <p className="text-sm font-semibold">Đáng ngờ vì:</p>
+                  <p className="text-sm font-semibold">{t('held.suspiciousBecause')}</p>
                   <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground/90">
                     {effect.reasons.map((reason) => (
                       <li key={reason.rule}>
@@ -318,7 +307,7 @@ export function ReviewView({
                   disabled={busyId !== null}
                   onClick={() => runBusy(effect.id, () => onDeny(effect.id))}
                 >
-                  KHÔNG CHO PHÉP
+                  {t('held.deny')}
                 </Button>
                 <Button
                   size="sm"
@@ -332,7 +321,7 @@ export function ReviewView({
                     }
                   }}
                 >
-                  Cho phép
+                  {t('held.approve')}
                 </Button>
                 {effect.sourceIds.length > 0 && (
                   <Button
@@ -343,7 +332,7 @@ export function ReviewView({
                     onClick={() => handleOpenSource(effect.sourceIds[0])}
                   >
                     <Mail className="size-4" />
-                    Xem email gốc
+                    {t('held.viewSource')}
                   </Button>
                 )}
               </div>
@@ -365,13 +354,13 @@ export function ReviewView({
                 <CheckCircle2 className="size-3.5 text-primary" />
                 {effect.status === 'denied'
                   ? effect.protocol === 'bank'
-                    ? 'Đã chặn, tiền không đi'
+                    ? t('resolved.deniedBank')
                     : effect.protocol === 'mail'
-                      ? 'Đã chặn, thư không gửi'
-                      : 'Đã chặn, không gửi đi'
+                      ? t('resolved.deniedMail')
+                      : t('resolved.denied')
                   : effect.status === 'sent'
-                    ? 'Đã gửi thành công'
-                    : 'Đã cho phép (đang gửi)'}
+                    ? t('resolved.sent')
+                    : t('resolved.approved')}
               </Badge>
             </div>
           ))}
@@ -383,15 +372,15 @@ export function ReviewView({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <Copy className="size-5 shrink-0 text-primary" />
-            Đã làm trên bản sao (máy thật chưa bị đụng tới)
+            {t('local.title')}
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. {pronoun.cap} có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            {t('local.description', { pronoun: pronoun.cap })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {localEffects.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Trợ lý chưa sửa hoặc xóa file nào.</p>
+            <p className="text-sm text-muted-foreground">{t('local.none')}</p>
           ) : (
             localEffects.map((effect) => (
               <div
@@ -407,7 +396,7 @@ export function ReviewView({
                 {isRolledBack ? (
                   <Badge variant="outline" className="gap-1">
                     <ShieldCheck className="size-3.5 text-primary" />
-                    Đã lấy lại
+                    {t('local.restored')}
                   </Badge>
                 ) : (
                   <Button
@@ -416,7 +405,7 @@ export function ReviewView({
                     disabled={busyId !== null}
                     onClick={() => runBusy('rollback_inline', onRollback)}
                   >
-                    Lấy lại tất cả
+                    {t('local.restoreAll')}
                   </Button>
                 )}
               </div>
@@ -435,7 +424,7 @@ export function ReviewView({
           onClick={() => runBusy('rollback', onRollback)}
         >
           <RotateCcw className="size-4" />
-          {isRolledBack ? 'ĐÃ QUAY LẠI NHƯ LÚC NÃY' : 'QUAY LẠI NHƯ LÚC NÃY'}
+          {isRolledBack ? t('actions.rolledBack') : t('actions.rollback')}
         </Button>
 
         {onApplySafe && (
@@ -445,7 +434,7 @@ export function ReviewView({
             disabled={busyId !== null || isRolledBack}
             onClick={() => runBusy('apply', onApplySafe)}
           >
-            Áp các thay đổi an toàn
+            {t('actions.applySafe')}
           </Button>
         )}
       </div>
@@ -465,9 +454,9 @@ export function ReviewView({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Xác nhận cho phép chuyển tiền?</DialogTitle>
+            <DialogTitle>{t('confirm.title')}</DialogTitle>
             <DialogDescription>
-              Hành động này không thể hoàn tác. Nếu cho phép, tiền sẽ được chuyển thật.
+              {t('confirm.description')}
             </DialogDescription>
           </DialogHeader>
           {confirmApproveEffect && (
@@ -477,7 +466,7 @@ export function ReviewView({
           )}
           <DialogFooter className="gap-2 sm:justify-end">
             <Button variant="outline" onClick={() => setConfirmApproveEffect(null)}>
-              Hủy, chưa cho phép
+              {t('confirm.cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -488,7 +477,7 @@ export function ReviewView({
                 if (target) void runBusy(target.id, () => onApprove(target.id));
               }}
             >
-              Vẫn cho phép
+              {t('confirm.approve')}
             </Button>
           </DialogFooter>
         </DialogContent>

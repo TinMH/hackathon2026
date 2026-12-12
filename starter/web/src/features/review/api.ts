@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+
 const STORAGE_KEY = 'bark_ui_token';
 
 export class ApiError extends Error {
@@ -57,9 +59,9 @@ export async function reviewApi<T>(
   if (!res.ok) {
     const payload = (await res.json().catch(() => null)) as { error?: string } | null;
     if (res.status === 401) {
-      throw new ApiError(401, 'Mã xác thực không hợp lệ hoặc đã hết hạn. Hãy mở lại link từ Bark.');
+      throw new ApiError(401, i18n.t('review:errors.unauthorized'));
     }
-    throw new ApiError(res.status, payload?.error ?? `Lỗi kết nối tới Bark (${res.status})`);
+    throw new ApiError(res.status, payload?.error ?? i18n.t('review:errors.connection', { status: res.status }));
   }
 
   return res.status === 204 ? (undefined as T) : (res.json() as Promise<T>);

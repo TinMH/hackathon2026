@@ -1,9 +1,11 @@
 import { AlertTriangle, FileQuestion, Home } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export function NotFound() {
+  const { t } = useTranslation();
   return (
     <div className="mx-auto max-w-lg py-6">
       <Card>
@@ -11,16 +13,16 @@ export function NotFound() {
           <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <FileQuestion className="size-6" />
           </div>
-          <CardTitle className="text-2xl tracking-tight">Không tìm thấy trang</CardTitle>
+          <CardTitle className="text-2xl tracking-tight">{t('notFound.title')}</CardTitle>
           <CardDescription className="text-base">
-            Đường dẫn bạn vừa mở không tồn tại hoặc đã bị thay đổi.
+            {t('notFound.description')}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex justify-center">
           <Button asChild size="lg" className="w-full gap-2 sm:w-auto">
             <Link to="/">
               <Home className="size-4" />
-              Về trang chủ
+              {t('notFound.home')}
             </Link>
           </Button>
         </CardContent>
@@ -30,6 +32,7 @@ export function NotFound() {
 }
 
 export function RouteError() {
+  const { t } = useTranslation();
   const error = useRouteError();
   const is404 = isRouteErrorResponse(error) && error.status === 404;
 
@@ -52,16 +55,16 @@ export function RouteError() {
                 <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                   <AlertTriangle className="size-6" />
                 </div>
-                <CardTitle className="text-2xl tracking-tight">Đã xảy ra lỗi không mong muốn</CardTitle>
+                <CardTitle className="text-2xl tracking-tight">{t('routeError.title')}</CardTitle>
                 <CardDescription className="text-base">
-                  Trang vừa gặp sự cố khi hiển thị. Bạn có thể quay về trang chủ và thử lại.
+                  {t('routeError.description')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex justify-center">
                 <Button asChild size="lg" className="w-full gap-2 sm:w-auto">
                   <Link to="/">
                     <Home className="size-4" />
-                    Về trang chủ
+                    {t('notFound.home')}
                   </Link>
                 </Button>
               </CardContent>

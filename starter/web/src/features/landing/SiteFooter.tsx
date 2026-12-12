@@ -1,41 +1,41 @@
 // Footer tối tối giản: thương hiệu + mô tả + hàng biểu tượng bên trái, 3 cột liên kết bên phải, dòng bản quyền dưới cùng.
 import { Link } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import { BookOpen, Lock, MessageSquare, type LucideIcon } from 'lucide-react';
 import { BarkMark } from './FloatingNav';
 
 const REPO = 'https://github.com/TinMH/hackathon2026';
 
-type FooterLink = { label: string; to: string };
-
-const COLUMNS: { title: string; links: FooterLink[] }[] = [
+// `label`/`title` là khóa dịch trong footer.links / footer.columns.
+const COLUMNS = [
   {
-    title: 'Sản phẩm',
+    title: 'product',
     links: [
-      { label: 'Cổng mô hình', to: '#mat-cat' },
-      { label: 'Bark Chat', to: '/chat' },
-      { label: 'Bàn khóa', to: '/runs' },
-      { label: 'Hộp khóa bí mật', to: '#cau-tao' },
-      { label: 'Chặn Egress', to: '#cau-tao' },
+      { label: 'gateway', to: '#mat-cat' },
+      { label: 'chat', to: '/chat' },
+      { label: 'runs', to: '/runs' },
+      { label: 'vault', to: '#cau-tao' },
+      { label: 'egress', to: '#cau-tao' },
     ],
   },
   {
-    title: 'Tìm hiểu',
+    title: 'learn',
     links: [
-      { label: 'Cấu tạo 6 lớp', to: '#cau-tao' },
-      { label: 'Mặt cắt A–A', to: '#mat-cat' },
-      { label: 'Kiểm chứng', to: '#kiem-chung' },
-      { label: 'Hỏi đáp', to: '#hoi-dap' },
+      { label: 'layers', to: '#cau-tao' },
+      { label: 'cutaway', to: '#mat-cat' },
+      { label: 'proof', to: '#kiem-chung' },
+      { label: 'faq', to: '#hoi-dap' },
     ],
   },
   {
-    title: 'Tài nguyên',
+    title: 'resources',
     links: [
-      { label: 'Mã nguồn', to: REPO },
-      { label: 'Hợp đồng API', to: `${REPO}/blob/main/starter/docs/API.md` },
-      { label: 'Nhật ký thay đổi', to: `${REPO}/commits/main` },
+      { label: 'source', to: REPO },
+      { label: 'api', to: `${REPO}/blob/main/starter/docs/API.md` },
+      { label: 'changelog', to: `${REPO}/commits/main` },
     ],
   },
-];
+] as const;
 
 // lucide-react không còn biểu tượng thương hiệu nên vẽ logo GitHub bằng SVG.
 function GithubIcon({ className }: { className?: string }) {
@@ -46,11 +46,12 @@ function GithubIcon({ className }: { className?: string }) {
   );
 }
 
-const SOCIALS: { label: string; to: string; icon: LucideIcon | typeof GithubIcon }[] = [
-  { label: 'Mã nguồn trên GitHub', to: REPO, icon: GithubIcon },
-  { label: 'Mở Bark Chat', to: '/chat', icon: MessageSquare },
-  { label: 'Mở Bàn khóa', to: '/runs', icon: Lock },
-  { label: 'Đọc hợp đồng API', to: `${REPO}/blob/main/starter/docs/API.md`, icon: BookOpen },
+// `label` là khóa dịch trong footer.socials.
+const SOCIALS: { label: 'github' | 'chat' | 'runs' | 'api'; to: string; icon: LucideIcon | typeof GithubIcon }[] = [
+  { label: 'github', to: REPO, icon: GithubIcon },
+  { label: 'chat', to: '/chat', icon: MessageSquare },
+  { label: 'runs', to: '/runs', icon: Lock },
+  { label: 'api', to: `${REPO}/blob/main/starter/docs/API.md`, icon: BookOpen },
 ];
 
 const linkCls = 'transition-colors duration-200 hover:text-draft-paper focus-visible:text-draft-paper focus-visible:outline-none';
@@ -80,6 +81,7 @@ const GRAIN =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -.75'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
 
 export function SiteFooter() {
+  const { t } = useTranslation('landing');
   return (
     <footer className="relative isolate overflow-hidden bg-draft-dark text-draft-paper">
       <div
@@ -95,17 +97,17 @@ export function SiteFooter() {
       <div className="mx-auto max-w-[1360px] px-6 pt-14 sm:px-12">
         <div className="flex flex-col gap-12 lg:flex-row lg:justify-between">
           <div className="max-w-md">
-            <Link to="/" className="inline-flex items-center gap-2.5 text-[28px] leading-none font-semibold tracking-tight" aria-label="Bark, về trang đầu">
+            <Link to="/" className="inline-flex items-center gap-2.5 text-[28px] leading-none font-semibold tracking-tight" aria-label={t('footer.homeAria')}>
               <BarkMark className="size-7 rounded-md border-[3px] text-draft-orange" />
               bark
             </Link>
             <p className="mt-6 text-lg leading-relaxed text-draft-paper/65">
-              Bark cách ly mọi thứ trợ lý AI chạm vào, nên dữ liệu nhạy cảm không bao giờ rời máy.
+              {t('footer.tagline')}
             </p>
             <ul className="mt-9 flex items-center gap-6">
               {SOCIALS.map(({ label, to, icon: Icon }) => (
                 <li key={label}>
-                  <FooterAnchor to={to} aria-label={label} className="block text-draft-paper/90 transition-colors duration-200 hover:text-draft-orange focus-visible:text-draft-orange focus-visible:outline-none">
+                  <FooterAnchor to={to} aria-label={t(`footer.socials.${label}`)} className="block text-draft-paper/90 transition-colors duration-200 hover:text-draft-orange focus-visible:text-draft-orange focus-visible:outline-none">
                     <Icon className="size-[22px]" />
                   </FooterAnchor>
                 </li>
@@ -113,15 +115,15 @@ export function SiteFooter() {
             </ul>
           </div>
 
-          <nav aria-label="Liên kết cuối trang" className="grid grid-cols-2 gap-x-10 gap-y-10 sm:grid-cols-3 sm:gap-x-20">
+          <nav aria-label={t('footer.navAria')} className="grid grid-cols-2 gap-x-10 gap-y-10 sm:grid-cols-3 sm:gap-x-20">
             {COLUMNS.map((col) => (
               <div key={col.title}>
-                <h2 className="text-lg font-medium">{col.title}</h2>
+                <h2 className="text-lg font-medium">{t(`footer.columns.${col.title}`)}</h2>
                 <ul className="mt-6 space-y-4 text-[15px] text-draft-paper/60">
                   {col.links.map((l) => (
                     <li key={l.label}>
                       <FooterAnchor to={l.to} className={linkCls}>
-                        {l.label}
+                        {t(`footer.links.${l.label}`)}
                       </FooterAnchor>
                     </li>
                   ))}
@@ -132,8 +134,8 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-14 flex flex-col gap-3 border-t border-draft-paper/10 py-7 text-[15px] text-draft-paper/60 sm:flex-row sm:items-center sm:justify-between">
-          <p>Thiết kế bởi đội Bark · HCMUTE Mở rộng lần IX</p>
-          <p>Bark ©2026. Bảo lưu mọi quyền.</p>
+          <p>{t('footer.credit')}</p>
+          <p>{t('footer.copyright')}</p>
         </div>
       </div>
     </footer>

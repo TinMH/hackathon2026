@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { Effect, MailMessage, Run, RunDetail, RunProfile } from '@bark/shared';
+import i18n from '@/i18n';
 import { initReviewToken, reviewApi } from './api';
 import { pronounForProfile } from './format';
 import { mergeEffects, subscribeReviewEvents, upsertEffect } from './live';
@@ -53,7 +54,7 @@ export function useReviewData(runId: string | undefined): ReviewData {
       } catch (err) {
         if (!mountedRef.current) return;
         if (showLoading) {
-          setError(err instanceof Error ? err.message : 'Không kết nối được tới Bark.');
+          setError(err instanceof Error ? err.message : i18n.t('review:errors.unreachable'));
         }
       } finally {
         if (mountedRef.current && showLoading) {
@@ -69,12 +70,12 @@ export function useReviewData(runId: string | undefined): ReviewData {
     if (resolvedToken !== token) setToken(resolvedToken);
 
     if (!runId) {
-      setError('Không xác định được mã phiên cần duyệt.');
+      setError(i18n.t('review:errors.noRunId'));
       setLoading(false);
       return;
     }
     if (!resolvedToken) {
-      setError('Thiếu mã xác thực phiên duyệt. Hãy mở trang từ đường dẫn do Bark cung cấp.');
+      setError(i18n.t('review:errors.missingTokenOpen'));
       setLoading(false);
       return;
     }
@@ -124,7 +125,7 @@ export function useReviewData(runId: string | undefined): ReviewData {
     const resolvedToken = initReviewToken() ?? token;
     if (resolvedToken !== token) setToken(resolvedToken);
     if (!runId || !resolvedToken) {
-      setError('Thiếu mã xác thực phiên duyệt. Hãy mở trang từ đường dẫn do Bark cung cấp.');
+      setError(i18n.t('review:errors.missingTokenOpen'));
       setLoading(false);
       return;
     }
@@ -133,21 +134,21 @@ export function useReviewData(runId: string | undefined): ReviewData {
 
   const onApprove = useCallback(
     async (effectId: string) => {
-      if (!token) throw new Error('Thiếu mã xác thực phiên duyệt.');
+      if (!token) throw new Error(i18n.t('review:errors.missingToken'));
       const updated = await reviewApi<Effect>(
         `/effects/${encodeURIComponent(effectId)}/approve`,
         token,
         { method: 'POST' },
       );
       setEffects((prev) => upsertEffect(prev, updated));
-      toast.success('Đã cho phép thực hiện hành động.');
+      toast.success(i18n.t('review:toast.approved'));
     },
     [token],
   );
 
   const onDeny = useCallback(
     async (effectId: string) => {
-      if (!token) throw new Error('Thiếu mã xác thực phiên duyệt.');
+      if (!token) throw new Error(i18n.t('review:errors.missingToken'));
       const updated = await reviewApi<Effect>(
         `/effects/${encodeURIComponent(effectId)}/deny`,
         token,
@@ -157,17 +158,17 @@ export function useReviewData(runId: string | undefined): ReviewData {
       const pronoun = pronounForProfile(runProfileRef.current);
       toast.success(
         updated.protocol === 'bank'
-          ? `Đã chặn hành động. Tiền của ${pronoun.lower} không đi đâu cả.`
+          ? i18n.t('review:toast.deniedBank', { pronoun: pronoun.lower })
           : updated.protocol === 'mail'
-            ? 'Đã chặn hành động. Thư không được gửi đi.'
-            : 'Đã chặn hành động. Chưa có gì được gửi đi.',
+            ? i18n.t('review:toast.deniedMail')
+            : i18n.t('review:toast.denied'),
       );
     },
     [token],
   );
 
   const onRollback = useCallback(async () => {
-    if (!runId || !token) throw new Error('Thiếu mã xác thực phiên duyệt.');
+    if (!runId || !token) throw new Error(i18n.t('review:errors.missingToken'));
     const updatedRun = await reviewApi<Run>(
       `/runs/${encodeURIComponent(runId)}/rollback`,
       token,
@@ -179,12 +180,12 @@ export function useReviewData(runId: string | undefined): ReviewData {
       token,
     );
     setEffects(freshEffects);
-    toast.success('Đã quay lại như lúc nãy. Thư mục gốc còn nguyên.');
+    toast.success(i18n.t('review:toast.rolledBack'));
   }, [runId, token]);
 
   const onLoadSource = useCallback(
     async (sourceId: string): Promise<MailMessage | null> => {
-      if (!runId || !token) throw new Error('Thiếu mã xác thực phiên duyệt.');
+      if (!runId || !token) throw new Error(i18n.t('review:errors.missingToken'));
       return reviewApi<MailMessage>(
         `/runs/${encodeURIComponent(runId)}/sources/${encodeURIComponent(sourceId)}`,
         token,

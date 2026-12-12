@@ -3,6 +3,7 @@
 // Component nặng nên được lazy-load từ HeroTeardown.
 import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from 'react';
 import { DirectionalLight, HemisphereLight, MathUtils, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
+import { useTranslation } from 'react-i18next';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { BOM_SPECS, type PartKey } from './data';
@@ -23,6 +24,7 @@ type Props = {
 const PART_KEYS = BOM_SPECS.map((b) => b.partKey);
 
 export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Props) {
+  const { t } = useTranslation('landing');
   const hostRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef({ yaw: 0, pitch: 0 });
@@ -293,17 +295,17 @@ export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Pro
   }, [trackRef]);
 
   return (
-    <div ref={hostRef} className="absolute inset-0 cursor-grab touch-pan-y" aria-label="Mô hình 3D ổ khóa Bark, kéo để xoay" role="img">
+    <div ref={hostRef} className="absolute inset-0 cursor-grab touch-pan-y" aria-label={t('hero.modelAria')} role="img">
       <svg ref={svgRef} className="pointer-events-none absolute inset-0 size-full overflow-visible select-none" aria-hidden="true">
         {BOM_SPECS.map((b, i) => (
           <g key={b.num} data-callout={i} style={{ opacity: 0, transition: 'opacity 0.22s ease' }}>
             <polyline points="0,0 0,0 0,0" fill="none" className="stroke-draft-ink" strokeWidth="1" />
             <circle cx="0" cy="0" r="3" className="fill-draft-orange" />
             <text className="fill-draft-orange font-draft-mono" fontSize="10" fontWeight="700">
-              {b.num} / {b.name.toUpperCase()}
+              {b.num} / {t(`bom.${b.partKey}.name`).toUpperCase()}
             </text>
             <text className="fill-draft-muted font-draft-mono" fontSize="10">
-              {b.code}
+              {t(`bom.${b.partKey}.code`)}
             </text>
           </g>
         ))}

@@ -1,0 +1,25 @@
+{
+  "profile": { "office": "Office", "dev": "Development" },
+  "status": {
+    "starting": "Starting",
+    "running": "Running",
+    "paused": "Paused",
+    "ended": "Ended",
+    "rolled_back": "Rolled back"
+  },
+  "title": "Runs",
+  "description": "AI assistant runs that are active or finished. Pick one to review.",
+  "loading": "Loading...",
+  "reload": "Reload",
+  "loadingAria": "Loading runs",
+  "error": {
+    "title": "Couldn't load runs",
+    "missingToken": "The review token is missing. Open this page from the link Bark gave you.",
+    "loadFailed": "Couldn't load the list of runs.",
+    "retry": "Try again"
+  },
+  "empty": {
+    "title": "No runs yet",
+    "description": "When the AI assistant starts working, its run shows up here for you to review."
+  }
+}

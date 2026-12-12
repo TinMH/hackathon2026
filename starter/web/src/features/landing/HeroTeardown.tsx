@@ -1,6 +1,7 @@
 // Phần mở đầu: ổ khóa 3D dính màn hình, cuộn 240vh để tháo rời 6 lớp, bảng kê vật tư (BOM) cập nhật theo.
-import { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { Trans, useTranslation } from 'react-i18next';
 import { ArrowRight, RotateCcw } from 'lucide-react';
 import { BOM_SPECS } from './data';
 import type { PadlockHandle, RenderBackend } from './ExplodedPadlock';
@@ -17,6 +18,15 @@ export function HeroTeardown() {
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const last = useRef({ count: -1, pct: -1, copy: -1 });
   const [backend, setBackend] = useState<RenderBackend | null>(null);
+  const { t } = useTranslation('landing');
+  // Giữ t trong ref để onFrame ổn định (không khởi tạo lại cảnh 3D khi đổi ngôn ngữ).
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+    // Ép khung hình kế tiếp ghi lại các nhãn cập nhật trực tiếp vào DOM.
+    last.current.pct = -1;
+    last.current.count = -1;
+  }, [t]);
 
   // Gọi mỗi khung hình: chỉ chạm DOM khi giá trị đổi, không re-render React.
   const onFrame = useCallback((p: number) => {
@@ -30,7 +40,7 @@ export function HeroTeardown() {
     if (pct !== last.current.pct) {
       last.current.pct = pct;
       if (pctRef.current) pctRef.current.textContent = `${pct}%`;
-      if (toggleRef.current) toggleRef.current.textContent = p > 0.5 ? '↑ Lắp lại' : '↓ Tháo rời';
+      if (toggleRef.current) toggleRef.current.textContent = tRef.current(p > 0.5 ? 'hero.reassemble' : 'hero.explode');
     }
     const count = BOM_SPECS.filter((b) => p >= b.threshold).length;
     if (count !== last.current.count) {
@@ -41,7 +51,7 @@ export function HeroTeardown() {
         if (!row) return;
         const on = p >= b.threshold;
         row.dataset.on = on ? '1' : '0';
-        row.querySelector('[data-st]')!.textContent = on ? 'TÁCH' : 'LẮP';
+        row.querySelector('[data-st]')!.textContent = tRef.current(on ? 'hero.detached' : 'hero.attached');
       });
     }
   }, []);
@@ -59,7 +69,7 @@ export function HeroTeardown() {
         {/* Khung bản vẽ: góc ghi chú kiểu title block */}
         <div className="pointer-events-none absolute inset-x-5 top-20 bottom-6 hidden border border-dashed border-draft-line sm:inset-x-10 lg:block" aria-hidden="true">
           <span className="absolute -top-2.5 left-4 bg-draft-bg px-2 font-draft-mono text-[10px] tracking-widest text-draft-subtle">
-            BẢN VẼ SỐ BRK-01 · HÌNH CHIẾU TRỤC ĐO · TỈ LỆ 1:1
+            {t('hero.drawingTitle')}
           </span>
           <span className="absolute -top-2.5 right-4 bg-draft-bg px-2 font-draft-mono text-[10px] tracking-widest text-draft-subtle">REV. IX · 2026</span>
         </div>
@@ -74,20 +84,20 @@ export function HeroTeardown() {
           <div ref={copyRef} className="relative z-10 w-full space-y-5 sm:w-[46%] lg:w-[42%]">
             <div className="flex items-center gap-2 font-draft-mono text-[10px] tracking-[0.16em] text-draft-muted uppercase">
               <span className="inline-block h-[1.5px] w-4 bg-draft-orange" />
-              Bảo vệ AI agent cục bộ
+              {t('hero.eyebrow')}
             </div>
             <h1 className="wordmark-tight text-5xl font-bold text-draft-ink sm:text-7xl lg:text-[88px]">
               bark<sup className="ml-0.5 align-super text-xl font-normal text-draft-muted">®</sup>
             </h1>
             <p className="max-w-sm text-base leading-snug text-draft-ink sm:text-xl">
-              Lớp <span className="font-medium text-draft-orange">cách ly và kiểm duyệt</span> cho trợ lý AI chạy trên máy. Tiền không đi, tệp không mất, khóa không lộ khi bạn chưa duyệt.
+              <Trans t={t} i18nKey="hero.lead" components={{ hl: <span className="font-medium text-draft-orange" /> }} />
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
                 to="/chat"
                 className="flex items-center gap-2 rounded-xl bg-draft-orange px-5 py-3 text-sm font-semibold text-white shadow-md shadow-draft-orange/20 transition-colors hover:bg-draft-orange-hover"
               >
-                Chat thử qua cổng Bark
+                {t('hero.tryChat')}
                 <ArrowRight className="size-4" />
               </Link>
               <button
@@ -95,7 +105,7 @@ export function HeroTeardown() {
                 onClick={() => scrollToProgress(1)}
                 className="rounded-xl border border-draft-line bg-draft-paper/90 px-4 py-3 font-draft-mono text-xs text-draft-ink transition-colors hover:border-draft-orange hover:text-draft-orange"
               >
-                ↓ Tháo rời 6 lớp
+                {t('hero.explode6')}
               </button>
             </div>
           </div>
@@ -104,7 +114,7 @@ export function HeroTeardown() {
         <div className="pointer-events-none relative z-20 flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-end">
           <div className="spec-sheet pointer-events-auto w-full overflow-hidden rounded-xl font-draft-mono text-[10px] sm:w-80 sm:text-[11px]">
             <div className="flex items-center justify-between border-b border-draft-line px-3 py-1.5 font-semibold tracking-wider text-draft-ink">
-              <span>BẢNG KÊ · 6 LỚP KHÓA</span>
+              <span>{t('hero.bomTitle')}</span>
               <span ref={counterRef} className="text-draft-orange">
                 0 / 6
               </span>
@@ -121,10 +131,10 @@ export function HeroTeardown() {
                 >
                   <span>
                     <span className="mr-2 opacity-60">{b.num}</span>
-                    {b.name}
+                    {t(`bom.${b.partKey}.name`)}
                   </span>
                   <span data-st className="text-[10px]">
-                    LẮP
+                    {t('hero.attached')}
                   </span>
                 </button>
               ))}
@@ -138,7 +148,7 @@ export function HeroTeardown() {
               onClick={() => scrollToProgress(last.current.pct > 50 ? 0 : 1)}
               className="rounded-lg bg-draft-ink px-2.5 py-1 text-draft-paper transition-opacity hover:opacity-90"
             >
-              ↓ Tháo rời
+              {t('hero.explode')}
             </button>
             <button
               type="button"
@@ -146,11 +156,11 @@ export function HeroTeardown() {
               className="flex items-center gap-1 rounded-lg border border-draft-line px-2.5 py-1 text-draft-ink transition-colors hover:bg-draft-bg"
             >
               <RotateCcw className="size-3" />
-              Đặt lại góc
+              {t('hero.resetAngle')}
             </button>
             {backend && (
               <span
-                title={backend === 'WebGPU' ? 'Đang kết xuất bằng WebGPU' : 'Trình duyệt chưa hỗ trợ WebGPU, đang dùng WebGL2'}
+                title={backend === 'WebGPU' ? t('hero.backendWebGPU') : t('hero.backendFallback')}
                 className="hidden rounded-md border border-draft-line px-1.5 py-0.5 text-[10px] tracking-wider text-draft-muted md:inline"
               >
                 {backend.toUpperCase()}

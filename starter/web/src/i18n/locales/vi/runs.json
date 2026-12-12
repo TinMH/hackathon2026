@@ -1,0 +1,25 @@
+{
+  "profile": { "office": "Văn phòng", "dev": "Lập trình" },
+  "status": {
+    "starting": "Đang khởi động",
+    "running": "Đang chạy",
+    "paused": "Đang tạm dừng",
+    "ended": "Đã kết thúc",
+    "rolled_back": "Đã quay lại như cũ"
+  },
+  "title": "Phiên làm việc",
+  "description": "Các phiên trợ lý AI đang chạy hoặc đã kết thúc. Chọn một phiên để duyệt.",
+  "loading": "Đang tải...",
+  "reload": "Tải lại",
+  "loadingAria": "Đang tải danh sách phiên",
+  "error": {
+    "title": "Không tải được danh sách phiên",
+    "missingToken": "Thiếu mã xác thực phiên duyệt. Hãy mở trang từ đường dẫn do Bark cung cấp.",
+    "loadFailed": "Không tải được danh sách phiên.",
+    "retry": "Thử lại"
+  },
+  "empty": {
+    "title": "Chưa có phiên nào",
+    "description": "Khi trợ lý AI bắt đầu chạy, phiên làm việc sẽ xuất hiện tại đây để chị duyệt."
+  }
+}

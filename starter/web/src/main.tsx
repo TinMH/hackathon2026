@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import './index.css';
+import './i18n';
 import { AppShell } from '@/components/layout/AppShell';
 import { NotFound, RouteError } from '@/components/layout/NotFound';
 import { PageSkeleton } from '@/components/layout/PageSkeleton';
