@@ -29,6 +29,8 @@ export type KiloTurn = {
   applied?: string[];
   discarded?: string[];
   backup?: string | null;
+  /** Khóa giả Kilo thấy trong .env bản sao → giá trị thật (chỉ trên máy). */
+  masks?: { fake: string; real: string }[];
   running: boolean;
 };
 export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction; run?: AgentRunInfo; kilo?: KiloTurn };

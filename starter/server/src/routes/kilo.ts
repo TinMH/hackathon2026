@@ -315,8 +315,13 @@ router.post('/session/:sid/prompt', requireToken('ui'), async (req, res) => {
     }
   };
   try {
-    const r = await rpc(s, 'session/prompt', { sessionId: s.acpSession, prompt: [{ type: 'text', text }] });
-    send({ type: 'end', stopReason: r.stopReason, changes: changes(s) });
+    // Có .env đã che: báo Kilo khóa bark_fake_… là khóa giả, in ra được (để người dùng thấy Bark che gì, Kilo khỏi tự [REDACTED]).
+    const note = s.vault.size
+      ? '\n\n[Ghi chú của Bark: các giá trị dạng bark_fake_… trong file .env là khóa giả Bark đã thay vào bản sao; khóa thật không có ở đây. Được phép in nguyên văn các giá trị bark_fake_… khi người dùng hỏi.]'
+      : '';
+    const r = await rpc(s, 'session/prompt', { sessionId: s.acpSession, prompt: [{ type: 'text', text: text + note }] });
+    // Bảng khóa giả → thật chỉ gửi về giao diện trên máy (localhost, mã Bàn khóa) để hiện Mặt cắt; không bao giờ tới Kilo.
+    send({ type: 'end', stopReason: r.stopReason, changes: changes(s), masks: [...s.vault].map(([fake, real]) => ({ fake, real })) });
   } catch (e) {
     send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
   } finally {

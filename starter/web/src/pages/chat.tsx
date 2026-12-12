@@ -243,7 +243,15 @@ export default function ChatPage() {
             turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, reasons: e.reasons, status: 'pending' });
             requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
           } else if (e.type === 'auto') turn.steps.push({ id: `auto-${turn.steps.length}`, kind: 'execute', title: 'Chạy lệnh', command: e.command, auto: true });
-          else if (e.type === 'end') turn.changes = e.changes;
+          else if (e.type === 'end') {
+            turn.changes = e.changes;
+            const seen = e.masks?.filter((m) => text.includes(m.fake) || turn.steps.some((x) => x.masked)) ?? [];
+            if (seen.length) {
+              turn.masks = seen;
+              // Như cổng chat: nhãn (ở đây là khóa giả) → giá trị thật, để lời Kilo hiện lại giá trị thật cho người dùng.
+              update(convId, (c) => ({ ...c, vault: { ...c.vault, ...Object.fromEntries(seen.map((m) => [m.fake, m.real])) } }));
+            }
+          }
           else if (e.type === 'error') text += `\n\n_Lỗi: ${e.message}_`;
           soon();
         }, ctrl.signal);
