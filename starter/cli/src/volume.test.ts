@@ -7,7 +7,21 @@ import path from 'node:path';
 
 const home = mkdtempSync(path.join(tmpdir(), 'bark-home-'));
 process.env.BARK_HOME = home;
-const { createWorkVolume, hashTree, rollback, volumeExists } = await import('./volume.js');
+const { barkWorkspaceError, createWorkVolume, hashTree, rollback, volumeExists } = await import('./volume.js');
+
+/** Thư mục làm việc có `.bark/` thật ở gốc và ở cấp con (#119). */
+function makeTreeWithBark(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'bark-src-'));
+  writeFileSync(path.join(root, 'README.md'), 'du an');
+  for (const dir of ['.bark', path.join('sub', '.bark'), path.join('sub', 'deep', '.bark', 'runs')]) {
+    mkdirSync(path.join(root, dir), { recursive: true });
+    writeFileSync(path.join(root, dir, 'secrets.json'), '{"secrets":[{"name":"OPENAI_API_KEY","value":"sk-that"}]}');
+  }
+  writeFileSync(path.join(root, '.bark', 'ui-token'), 'ui');
+  writeFileSync(path.join(root, '.bark', 'cli-token'), 'cli');
+  writeFileSync(path.join(root, 'sub', 'code.ts'), 'x');
+  return root;
+}
 
 function makeTree(): string {
   const root = mkdtempSync(path.join(tmpdir(), 'bark-src-'));
@@ -27,6 +41,44 @@ test('bảng băm gốc có mọi file, bỏ node_modules, khóa dùng dấu /',
   assert.deepEqual(Object.keys(b).sort(), ['HopDong/HD-1.pdf', 'HopDong/HD-2.pdf', 'HopDong/HD-3.pdf', 'SoSach.xlsx']);
   assert.match(b['SoSach.xlsx'], /^[0-9a-f]{64}$/);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('bảng băm gốc bỏ .bark ở mọi cấp (#119)', async () => {
+  const root = makeTreeWithBark();
+  assert.deepEqual(Object.keys(await hashTree(root)).sort(), ['README.md', 'sub/code.ts']);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('thư mục làm việc là .bark hoặc nằm trong .bark thì bị từ chối (#119)', () => {
+  const base = path.join(tmpdir(), 'du-an');
+  assert.equal(barkWorkspaceError(base), null);
+  assert.equal(barkWorkspaceError(path.join(base, '.barkish')), null);
+  assert.match(barkWorkspaceError(path.join(base, '.bark')) ?? '', /\.bark/);
+  assert.match(barkWorkspaceError(path.join(base, '.bark', 'runs', 'r1')) ?? '', /\.bark/);
+  assert.ok(barkWorkspaceError(home), 'chính BARK_HOME cũng bị từ chối dù tên khác .bark');
+  assert.ok(barkWorkspaceError(path.join(home, 'runs')));
+});
+
+test('volume -work không có .bark ở cấp nào (#119)', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
+  const root = makeTreeWithBark();
+  const prefix = 'a1test';
+  const runId = `k${Date.now().toString(36)}`;
+  try {
+    await assert.rejects(createWorkVolume(prefix, runId, path.join(root, '.bark')), /\.bark/);
+    assert.equal(await volumeExists(`${prefix}-${runId}-work`), false);
+
+    const r = await createWorkVolume(prefix, runId, root);
+    assert.equal(r.files, 2);
+    const out = spawnSync('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,src=${r.volume},dst=/work`,
+      'alpine:3.20', 'sh', '-c', 'ls -a /work; echo ---; find /work -name .bark; grep -r sk-that /work; true'], { encoding: 'utf8' }).stdout;
+    const [ls, found] = out.split('---');
+    assert.ok(ls.includes('README.md') && ls.includes('sub'));
+    assert.ok(!ls.includes('.bark'), `ls -a /work còn .bark:\n${ls}`);
+    assert.equal(found.trim(), '', `còn .bark hoặc khóa thật trong volume:\n${found}`);
+  } finally {
+    await rollback(prefix, runId).catch(() => {});
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('agent xóa HopDong trong volume, thư mục gốc vẫn còn; quay lại thì volume mất', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
