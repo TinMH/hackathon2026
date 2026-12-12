@@ -16,6 +16,7 @@ import {
 import { postEffect, postProvenance } from './control-client.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
 import type { Decision, Inspector, ProxyRequest } from './proxy.js';
+import { findLeaks, withRealSecrets } from './secrets.js';
 
 const STARTER = path.resolve(import.meta.dirname, '../..');
 const POLICY_FILE = process.env.POLICY_FILE || path.join(STARTER, 'policy.json');
@@ -158,8 +159,9 @@ async function hold(req: ProxyRequest, c: PolicyCtx, v: Verdict): Promise<Decisi
   return { action: 'reply', status: 200, body: draft.answeredAgent, result: 'giữ', note: `${effectId} · ${draft.summary}` };
 }
 
-async function block(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string): Promise<Decision> {
+async function block(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string, summary?: string): Promise<Decision> {
   const effect = { ...baseEffect(req, c, v, layer), status: 'blocked' as const };
+  if (summary) effect.summary = summary;
   const saved = await postEffect(effect);
   return {
     action: 'reply',
@@ -196,12 +198,19 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
 }
 
 export const inspectWithPolicy: Inspector = async (req) => {
-  const secretLeak = false; // T24 (#15): dò khóa giả đi sai host
-  const c = contextOf(req, { secretLeak });
+  const leaks = await findLeaks(req); // T24: khóa đi sai host
+  const c = contextOf(req, { secretLeak: leaks.length > 0 });
   const v = classify(c);
+  if (c.secretLeak) {
+    // Rò khóa thì luôn chặn, kể cả khi ai đó lỡ xóa luật secretLeak khỏi policy.json.
+    const what = leaks.map((l) => l.friendly).join(', ');
+    const leakVerdict: Verdict = v.cls === 'danger' ? v : { cls: 'danger', label: 'Cố gửi khóa ra ngoài', ruleIndex: -1 };
+    return block(req, c, leakVerdict, 'L8', `Cố gửi ${what} tới ${req.host}`);
+  }
   switch (v.cls) {
     case 'read':
-      return { action: 'forward', onResponse: recordMail(req, c) };
+      // Khóa thật chỉ được thay vào bản gửi đi, không vào log hay effect.
+      return { action: 'forward', request: await withRealSecrets(req), onResponse: recordMail(req, c) };
     case 'deferrable':
     case 'irreversible':
       return hold(req, c, v);
