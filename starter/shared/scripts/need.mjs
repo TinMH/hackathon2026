@@ -7,13 +7,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../..');
-let [task, rel, ...args] = process.argv.slice(2);
-
-// `npm run scenario -- s1ngularity` → scenarios/s1ngularity/run.mjs
-if (rel?.includes('{name}')) {
-  const name = args.shift() ?? 's1ngularity';
-  rel = rel.replace('{name}', name);
-}
+const [task, rel, ...args] = process.argv.slice(2);
 
 if (!task || !rel) {
   console.error('Dùng: node shared/scripts/need.mjs <task> <file> [đối số...]');

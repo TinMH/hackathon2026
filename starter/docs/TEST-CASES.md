@@ -130,7 +130,7 @@ Dữ liệu mẫu dùng xuyên suốt (giả, không phải người thật):
 
 ## 6. Bàn khóa (`/runs`, `/review/:id`)
 
-> Cần API đang chạy (`npm run dev`) và có phiên: chạy kịch bản có sẵn trong `scenarios/` (`benign`, `s1ngularity`) theo hướng dẫn trong thư mục đó, hoặc `npm run bark -- run …`.
+> Cần API đang chạy (`npm run dev`) và có phiên: `npm run bark -- run --profile office --workspace <thư mục> -- <lệnh của agent>`, hoặc phiên chế độ hộp thư của lab (`npm run lab`).
 
 | ID | Bước | Mong đợi | KQ |
 |---|---|---|---|
