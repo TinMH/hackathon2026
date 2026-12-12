@@ -27,7 +27,7 @@ npm run seed         # nạp dữ liệu demo mẫu vào SQLite
 npm run dev          # API :3001 + web :5173 + 4 mock (:4001–4004), Ctrl+C để dừng
 ```
 
-Mở trình duyệt tại **http://localhost:5173** — trang chủ liệt kê các phiên, bấm một phiên để xem trang duyệt của nó. Máy khác cùng LAN: `http://<IP-máy>:5173`.
+Mở trang chủ tại **http://localhost:5173** (giới thiệu sản phẩm). Trang duyệt cần mã xác thực: mở nguyên link do `bark run` in ra trong log — `http://localhost:5173/review/<runId>#t=<ui-token>` (mã nằm trong `.bark/ui-token`); mở thẳng `/review/<runId>` mà không có `#t=…` sẽ bị báo thiếu mã xác thực. Với phiên seed `r-demo`, đọc `.bark/ui-token` rồi mở `/review/r-demo#t=<ui-token>`.
 
 Trước mỗi lần chạy kịch bản, đưa mọi thứ về trạng thái đầu:
 
@@ -74,35 +74,23 @@ Egress (container riêng)  ── policy.json ──►  read / giữ (outbox) /
 Control API :3001 ──► Web :5173 (trang duyệt) · SQLite sổ cái chuỗi băm
 ```
 
-Lớp cụ thể: L0 tự bảo vệ Control; L1 policy + outbox; L2 provenance; L3/L4 cách ly tiến trình + WSL2; L5 không card mạng; L6 proxy Egress; L7 khóa thật nằm ngoài; L8 phát hiện rò rỉ; L9 bản sao file (volume, rollback); L10 sổ cái băm kiểm chứng.
+Lớp cụ thể: L0 tự bảo vệ Control; L1 siết theo nhiễm (provenance); L2 luật hành động (`policy.json` + outbox); L3 cách ly tiến trình; L4 máy ảo WSL2; L5 không card mạng; L6 proxy Egress; L7 khóa thật nằm ngoài; L8 phát hiện rò rỉ; L9 bản sao file (volume, rollback); L10 sổ cái băm kiểm chứng.
 
 Chi tiết thiết kế và tự phản biện: [`docs/bark-kien-truc.md`](../docs/bark-kien-truc.md) · Hợp đồng API: [`docs/API.md`](docs/API.md) · Thiết kế: [`docs/DESIGN.md`](docs/DESIGN.md) · Phân tích: [`docs/ANALYSIS.md`](docs/ANALYSIS.md)
 
-## Thêm tính năng = thêm file
-
-| Thêm | File | Tự động |
-|---|---|---|
-| API | `server/src/routes/<name>.ts` export `router` | `/api/<name>` |
-| Bảng | `server/src/schema/NNN-<x>.sql` | chạy khi khởi động |
-| Seed | `server/src/seed/NNN-<x>.ts` export default fn | `npm run seed` |
-| Trang | `web/src/pages/<path>.tsx` export default | route `/<path>` |
-| UI component | `cd web && npx shadcn@latest add <tên>` | `web/src/components/ui/` |
-
-## Làm việc nhóm với AI agent
-
-- Luật chung: [`AGENTS.md`](AGENTS.md) · Quy tắc thi đấu: [`../docs/bark-quy-tac.md`](../docs/bark-quy-tac.md)
-- Claude Code: `/plan-issues` → `/work-issue <n>` → `/check-pr <n>`
-- Lần đầu tạo repo: `bash scripts/setup-github.sh` (tạo nhãn issue)
-
 ## Đội
 
-| Vai | Phụ trách |
-|---|---|
-| A (Lead, model mạnh) | Core sandbox, `bark run`, merge |
-| B (model mạnh) | Hợp đồng, core Egress (proxy, policy, outbox, khóa, TLS, GitHub) |
-| C (model thường) | API Control, màn hình duyệt, slide |
-| D (model thường) | Image + tự kiểm, mock/dữ liệu, luật lừa đảo, kịch bản |
+| Vai | Thành viên | Phụ trách |
+|---|---|---|
+| A (Lead, model mạnh) | Mai Hồng Tín (@TinMH) | Core sandbox, `bark run`, merge |
+| B (model mạnh) | Vương Lee (@le312113) | Hợp đồng, core Egress (proxy, policy, outbox, khóa, TLS, GitHub) |
+| C (model thường) | Minh Nhật (@minhat5) | API Control, màn hình duyệt, slide |
+| D (model thường) | Võ An Thái (@Anthai2) | Image + tự kiểm, mock/dữ liệu, luật lừa đảo, kịch bản |
 
 ## Deploy (tuỳ chọn)
 
 `Dockerfile` có sẵn: build web, server phục vụ cả API lẫn web trên một cổng (Render / Railway / Fly.io). Demo chính chạy local như ở trên.
+
+## Dành cho người phát triển
+
+Thêm tính năng = thêm file (`server/src/routes/<tên>.ts` tự mount `/api/<tên>`, `server/src/schema/NNN-<x>.sql` tự chạy khi khởi động, `web/src/pages/<đường-dẫn>.tsx` tự thành route). Luật làm việc nhóm: [`AGENTS.md`](AGENTS.md) · [`../docs/bark-quy-tac.md`](../docs/bark-quy-tac.md).
