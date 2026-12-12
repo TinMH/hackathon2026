@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -56,4 +56,21 @@ test('agent xóa HopDong trong volume, thư mục gốc vẫn còn; quay lại t
     await rollback(prefix, runId).catch(() => {});
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('rollback bỏ cả container Egress và volume -sock của phiên, không đụng phiên khác', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
+  const prefix = 'a1t';
+  const id = `rb${Date.now().toString(36)}`;
+  const other = `${id}x`;
+  const mk = (args: string[]) => execFileSync('docker', args, { stdio: 'ignore' });
+  for (const rid of [id, other]) {
+    mk(['volume', 'create', `${prefix}-${rid}-sock`]);
+    mk(['run', '-d', '--name', `${prefix}-egress-${rid}`, '--mount', `type=volume,src=${prefix}-${rid}-sock,dst=/run/bark`, 'alpine:3.20', 'sleep', '300']);
+  }
+  const removed = await rollback(prefix, id);
+  assert.deepEqual(removed.sort(), [`${prefix}-egress-${id}`, `${prefix}-${id}-sock`].sort());
+  const left = execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}', '--filter', `name=${prefix}-`]).toString();
+  assert.ok(!left.includes(`${prefix}-egress-${id}\n`) && left.includes(`${prefix}-egress-${other}`));
+  await rollback(prefix, other);
+  assert.equal(execFileSync('docker', ['volume', 'ls', '-q', '--filter', `name=${prefix}-${other}`]).toString().trim(), '');
 });
