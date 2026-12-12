@@ -200,12 +200,17 @@ function syncNew(s: Session): void {
   }
 }
 
+const KILO_OWN = new Set(['.kilo/.gitignore', '.kilocode/.gitignore', '.opencode/.gitignore']);
+
 function changes(s: Session): Change[] {
   const realFiles = walk(s.real);
   const copyFiles = walk(s.copy);
   const out: Change[] = [];
   for (const f of copyFiles) {
-    if (!realFiles.has(f)) out.push({ path: f, kind: 'added' });
+    if (!realFiles.has(f)) {
+      // Kilo tự tạo file này mỗi phiên (không phải việc người dùng nhờ): không báo.
+      if (!KILO_OWN.has(f)) out.push({ path: f, kind: 'added' });
+    }
     else if (isEnvFile(f) ? !realContent(s, f).equals(readFileSync(path.join(s.real, f))) : !sameFile(path.join(s.copy, f), path.join(s.real, f)))
       out.push({ path: f, kind: 'modified' });
   }
