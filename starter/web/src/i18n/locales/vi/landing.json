@@ -3,16 +3,13 @@
   "nav": {
     "openToc": "Mở mục lục",
     "closeToc": "Đóng mục lục",
-    "toc": "Mục lục",
     "chat": "Chat",
-    "openRuns": "Mở Bàn khóa",
     "sections": {
       "teardown": "Cấu tạo tháo rời",
       "cutaway": "Mặt cắt A–A",
       "proof": "Kiểm chứng",
       "faq": "Hỏi đáp"
-    },
-    "chatGateway": "Chat qua cổng Bark"
+    }
   },
   "hero": {
     "drawingTitle": "BẢN VẼ SỐ BRK-01 · HÌNH CHIẾU TRỤC ĐO · TỈ LỆ 1:1",
@@ -20,9 +17,6 @@
     "lead": "Lớp <hl>cách ly và kiểm duyệt</hl> cho trợ lý AI chạy trên máy. Tiền không đi, tệp không mất, khóa không lộ khi bạn chưa duyệt.",
     "tryChat": "Chat thử qua cổng Bark",
     "explode6": "↓ Tháo rời 6 lớp",
-    "bomTitle": "BẢNG KÊ · 6 LỚP KHÓA",
-    "detached": "TÁCH",
-    "attached": "LẮP",
     "explode": "↓ Tháo rời",
     "reassemble": "↑ Lắp lại",
     "resetAngle": "Đặt lại góc",

@@ -9,11 +9,12 @@ export type BomSpec = {
   partKey: PartKey; // cũng là khóa dịch bom.<partKey>.name / .code
   side: 'left' | 'right';
   dy: number;
+  reach?: number; // độ dài đoạn chéo theo tỉ lệ chiều cao khung, khi cần né chi tiết khác
 };
 
 export const BOM_SPECS: BomSpec[] = [
   { num: '01', threshold: 0.14, partKey: 'shackle', side: 'right', dy: -36 },
-  { num: '02', threshold: 0.3, partKey: 'core', side: 'right', dy: 38 },
+  { num: '02', threshold: 0.3, partKey: 'core', side: 'right', dy: 38, reach: 0.3 },
   { num: '03', threshold: 0.46, partKey: 'leftLatch', side: 'left', dy: -22 },
   { num: '04', threshold: 0.62, partKey: 'rightLatch', side: 'right', dy: -6 },
   { num: '05', threshold: 0.78, partKey: 'frontPlate', side: 'left', dy: 44 },
