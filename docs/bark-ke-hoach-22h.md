@@ -76,44 +76,45 @@ Kế hoạch làm Bark trong Hackathon 2026 (Nhánh 1, AI Defense).
 
 ## 4. Ai làm gì
 
-Vai theo `PLAYBOOK.md` mục 2. Số trong ngoặc là số issue (mục 9) và số giờ sau trừ hao.
+Vai theo `PLAYBOOK.md` mục 2. Trong ngoặc là mã task ở [bark-tasks.md](bark-tasks.md) và số giờ sau trừ hao. Mỗi người chạy tối đa 2 agent song song; chi tiết làn chạy ở bark-tasks.md mục 2.2.
 
 ### A: Lead / PO + Pitch
 
 - **P0:**
-  1. Hợp đồng API, cùng cả đội (#1, 0,5 giờ)
-  2. Dịch vụ giả lập: ngân hàng, hộp thư, máy kẻ gian (#2, 2,5 giờ)
-  3. Luật dấu hiệu lừa đảo + lời giải thích (#9, 3 giờ)
-  4. Dữ liệu trông thật + `npm run demo:reset` (#19, 1,5 giờ)
+  1. Hợp đồng API, cùng cả đội (T00, 0,5 giờ)
+  2. Dịch vụ giả lập: ngân hàng, hộp thư, máy kẻ gian (T10, T11, 2,5 giờ)
+  3. Luật dấu hiệu lừa đảo + lời giải thích (T12, 3 giờ)
+  4. Dữ liệu trông thật + `npm run demo:reset` (T13, 1,5 giờ)
   5. Review và merge PR, theo lô mỗi giờ (khoảng 1 giờ)
 - **Giờ 10–11:** quay video dự phòng bản 1.
-- **P1a:** kịch bản s1ngularity thu nhỏ + bảng đo (#15, 3,5 giờ).
+- **P1a:** kịch bản s1ngularity thu nhỏ + bảng đo (T15, T17, 3,5 giờ).
 - **Từ giờ 16:** slide, lời thoại, chỉ huy tập pitch.
 
 ### B: Backend (Egress)
 
 - **P0:**
-  1. Container Egress: socket, proxy cho mock, chặn đích khác, outbox, gửi việc về Control (#5, 4 giờ)
-  2. Khóa giả, bẫy, gửi lại request đã giữ kèm `Idempotency-Key` (#6, 2,5 giờ)
-  3. Agent kịch bản cô Lan (#10, 1,5 giờ)
-- **P1a:** giải mã TLS cho GitHub + tạo repo vào outbox (#13, 3,5 giờ).
-- B nặng nhất. Nếu chậm ở CP1, C nhận việc "gửi lại request đã giữ".
+  1. Container Egress: socket, proxy cho mock, chặn đích khác, outbox, gửi việc về Control (T20, T22, 4 giờ)
+  2. Khóa giả và bẫy (T24, 2,5 giờ)
+  3. Agent kịch bản cô Lan (T21, 1,5 giờ)
+- **P1a:** giải mã TLS cho GitHub + tạo repo vào outbox (T25, T26, 3,5 giờ).
+- B nằm trên đường găng (T20 → T23 → T24), nên phần "gửi lại request đã giữ" (T24b) giao cho C ngay từ đầu.
 
 ### C: Frontend / UI
 
 - **P0:**
-  1. API Control có token: danh sách, duyệt, từ chối, quay lại, SSE (#7, 3 giờ)
-  2. Màn hình duyệt `/review` (#8, 4,5 giờ)
-- **P1a:** thử với người dùng, viết lại lời (#14, 3 giờ).
+  1. API Control có token: danh sách, duyệt, từ chối, quay lại, SSE (T30, T32, 3 giờ)
+  2. Màn hình duyệt `/review` (T31, T33, 4,5 giờ)
+  3. Gửi lại request đã giữ khi được duyệt, ở làn 2 (T24b, 2 giờ)
+- **P1a:** thử với người dùng, viết lại lời (T34, 3 giờ).
 - **Khi demo:** cầm video dự phòng.
 
 ### D: Signature (Sandbox)
 
 - **Giờ 0–1:** phép thử số 0 (kiến trúc, mục 15).
 - **P0:**
-  1. `docker.ts` + image `agent-office` + `entry.sh` + tự kiểm 7 phép (#3, 4,5 giờ)
-  2. Chép bản sao vào volume + quay lại (#4, 3 giờ)
-- **P1a:** image `agent-dev` + `docker pause` + vùng cấm chỉ đọc (#11, 3,5 giờ).
+  1. `docker.ts` + image `agent-office` + `entry.sh` + tự kiểm 7 phép (T40, T41, T43, 4,5 giờ)
+  2. Chép bản sao vào volume + quay lại (T42, 3 giờ)
+- **P1a:** image `agent-dev` + `docker pause` + vùng cấm chỉ đọc (T46, T47, 3,5 giờ).
 - **Khi demo:** điều khiển máy.
 
 ## 5. Quỹ giờ và trừ hao
@@ -251,29 +252,15 @@ Trên Windows:
 - `demo:reset`;
 - video dự phòng.
 
-## 9. Danh sách issue cho `/plan-issues`
+## 9. Danh sách task
 
-| # | Issue | Vai | Mức | Cần xong trước | Giờ (trừ hao) |
-|---|---|---|---|---|---|
-| 1 | Hợp đồng: định dạng effect, API, cổng (`docs/API.md`) | Cả đội | P0 | — | 0,5 |
-| 2 | Mock ngân hàng, hộp thư, máy kẻ gian | A | P0 | 1 | 2,5 |
-| 3 | `docker.ts` + image `agent-office` + `entry.sh` + tự kiểm 7 phép | D | P0 | 1 | 4,5 |
-| 4 | Chép bản sao vào volume + quay lại | D | P0 | 3 | 3 |
-| 5 | Container Egress: socket, proxy cho mock, chặn đích khác, outbox | B | P0 | 1 | 4 |
-| 6 | Khóa giả, bẫy, gửi lại request đã giữ | B | P0 | 5 | 2,5 |
-| 7 | API Control có token + SSE | C | P0 | 1 | 3 |
-| 8 | Màn hình duyệt `/review` | C | P0 | 7 (lúc đầu dùng dữ liệu mẫu) | 4,5 |
-| 9 | Luật dấu hiệu lừa đảo + lời giải thích | A | P0 | 5 | 3 |
-| 10 | Agent kịch bản cô Lan | B | P0 | 2, 5 | 1,5 |
-| 19 | Dữ liệu trông thật + `npm run demo:reset` | A | P0 | 2, 4 | 1,5 |
-| 11 | `agent-dev` + `docker pause` + vùng cấm chỉ đọc | D | P1a | 3 | 3,5 |
-| 13 | Giải mã TLS cho GitHub + tạo repo vào outbox | B | P1a | 5 | 3,5 |
-| 14 | Thử với người dùng + viết lại lời | C | P1a | 8 | 3 |
-| 15 | Kịch bản s1ngularity + script đo 3 cấu hình | A | P1a | 10, 13 | 3,5 |
-| 12 | Áp thay đổi + diff + gắn cờ mã độc | D, A | P1b | 4 | 4 |
-| 16 | git push, npm publish, siết theo nhiễm, dò rò rỉ, cổng MCP | B | P1b | 13 | 5+ |
-| 17 | Đèn trạng thái | C | P2 | 8 | 1,5 |
-| 18 | Seccomp riêng + thử gVisor | D | P2 | 3 | 3 |
+Danh sách task chi tiết, chia để 4 người với tối đa 8 agent làm song song, nằm ở [bark-tasks.md](bark-tasks.md):
+- hợp đồng API viết sẵn để T00 chép vào `docs/API.md`;
+- các đợt và làn chạy của từng người, đường găng;
+- từng task: việc phải làm, file sở hữu, cần task nào, giả bằng gì khi chưa có, xong khi nào;
+- bảng ai sở hữu file nào, để không ai sửa chung file.
+
+Tạo issue bằng `/plan-issues docs/bark-tasks.md`.
 
 ## 10. Chuẩn bị trước giờ thi (nếu luật cho phép)
 
