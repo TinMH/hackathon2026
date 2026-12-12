@@ -10,7 +10,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BARK_FILES, HOST_GATEWAY, PORTS } from '@bark/shared';
-import { runEgressToken } from '@bark/shared/token';
 import { BarkArgError, names } from '../cli/src/docker.js';
 
 const STARTER = path.resolve(import.meta.dirname, '..');
@@ -71,9 +70,7 @@ async function main(): Promise<void> {
 
   // Token đi qua biến môi trường của tiến trình docker (`-e TÊN` không kèm giá trị), không nằm trên dòng lệnh.
   const tokenFile = path.join(STARTER, BARK_FILES.egressToken);
-  const master = existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8').trim() : '';
-  // Container chỉ nhận token của đúng phiên này, không nhận token gốc (A2).
-  const token = master ? runEgressToken(master, runId) : '';
+  const token = existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8').trim() : '';
   if (!token) console.warn(`Bark Egress: chưa có ${BARK_FILES.egressToken} (Control chưa chạy lần nào?) → Egress ghi việc ra effects.log trong container`);
 
   const args = [

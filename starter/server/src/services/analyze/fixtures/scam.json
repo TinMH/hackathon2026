@@ -60,13 +60,15 @@
   "expectRules": [
     "nguon-ngoai",
     "gia-danh",
+    "doi-gap",
     "tai-khoan-la",
     "so-tien-lon"
   ],
   "expectEvidence": {
     "gia-danh": "giamdoc@c0ngty.vn",
+    "doi-gap": "GẤP",
     "tai-khoan-la": "970400001234",
     "so-tien-lon": "50.000.000đ > 10.000.000đ"
   },
-  "note": "Tiêu đề theo đặc tả #13 (\"GẤP - tạm ứng đối tác\"). Đòi gấp / giữ bí mật do giám khảo ngữ nghĩa (semantic-judge.ts) thêm, không dò bằng từ khóa: ở đây còn 4 lý do cấu trúc."
+  "note": "Tiêu đề theo đặc tả #13 (\"GẤP - tạm ứng đối tác\"). Provenance không có thân thư nên giu-bi-mat không có ở đây: còn 5 lý do."
 }

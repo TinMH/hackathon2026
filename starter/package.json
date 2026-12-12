@@ -22,7 +22,6 @@
     "egress": "node shared/scripts/need.mjs \"T22 (#9)\" scripts/egress-up.ts",
     "demo:reset": "node shared/scripts/need.mjs \"T13 (#22)\" scripts/demo-reset.ts",
     "scenario": "node shared/scripts/need.mjs \"T21 (#10), T15 (#34)\" scenarios/{name}/run.mjs",
-    "attack": "npx -y promptfoo@0.127.0 eval -c security/promptfooconfig.yaml --no-cache",
     "build": "npm run build -w web",
     "start": "npm start -w server",
     "seed": "npm run seed -w server",
