@@ -141,9 +141,9 @@ Mỗi mốc là một **milestone** trên GitHub và có một **issue kiểm m�
 | **CP0** | 1 | T00, T01 | Hợp đồng đã merge; phép thử Docker đã ghi kết quả | Lead chọn đường lùi cho Docker ngay |
 | **CP1** | 5 | Đợt 1 | Từng phần chạy riêng: container không mạng, Egress chặn đích lạ, API trả `401` khi thiếu token, màn hình duyệt hiện dữ liệu mẫu | Lead chuyển việc giữa các làn |
 | **CP2** | 10 | Đợt 2 + I1 | **Kịch bản cô Lan chạy trọn** | Bỏ toàn bộ P1, cả đội dồn vào P0 |
-| **CP3** | 14 | Đợt 3 + video bản 1 | Đóng băng tính năng; demo dev chạy hoặc đã quay video | Không nhận P1b; phần dev chuyển sang video |
+| **CP3** | 14 | Đợt 3 | Đóng băng tính năng; demo dev chạy hoặc đã quyết định bỏ | Không nhận P1b; phần dev chỉ nói trong slide |
 | **CP4** | 16 | P1b, P2 (nếu có) | Đóng băng code; cả hai kịch bản chạy 3 lần liên tiếp | Chỉ sửa lỗi nhãn `demo-blocker` |
-| **CP5** | 21 | Slide, README, video cuối, tập pitch | Sẵn sàng nộp | Nộp bằng video |
+| **CP5** | 21 | Slide, README, tập pitch | Sẵn sàng nộp | Đi theo slide ảnh chụp, demo trực tiếp phần chắc chạy |
 
 **Luật đóng băng:**
 - **Sau CP3:** không mở issue tính năng mới.
