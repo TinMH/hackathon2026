@@ -79,15 +79,28 @@ function aboutSecrets(g: GatewayResult): string {
 }
 
 function generic(g: GatewayResult): string {
-  const masked = g.findings.map((f) => f.placeholder);
+  // Ghi loại nhãn (EMAIL, SĐT…) chứ không ghi chính nhãn: nhãn đầy đủ sẽ bị hoàn nguyên thành giá trị thật khi hiện ra.
+  const kinds = [...new Set(g.findings.map((f) => f.kind))];
   return [
     'Mình là trợ lý chạy sau cổng Bark. Mình có thể soạn email, tóm tắt hoặc kiểm tra nội dung bạn dán (email, trang web) xem có lệnh chèn hay dấu hiệu lừa đảo không.',
-    masked.length ? `\nTrong tin nhắn vừa rồi, mình chỉ thấy các nhãn ${masked.join(', ')} thay cho dữ liệu nhạy cảm của bạn.` : '',
+    kinds.length ? `\nTrong tin nhắn vừa rồi, mình chỉ thấy ${g.findings.length} nhãn (${kinds.join(', ')}) thay cho dữ liệu nhạy cảm của bạn, không thấy giá trị thật.` : '',
     '\nBạn thử bấm **Mặt cắt** dưới tin nhắn của mình để xem Bark đã gửi gì lên mô hình.',
   ].join('');
 }
 
 /** Sinh câu trả lời thô (còn nhãn) từ những gì mô hình nhận. */
+/** Lời trợ lý khi lệnh rủi ro bị Bark giữ lại: nói rõ là CHƯA làm. */
+export function heldNote(title: string, irreversible: boolean): string {
+  return [
+    `Mình đã chuẩn bị lệnh **${title.toLowerCase()}**, nhưng **chưa thực hiện**: Bark giữ lại vì đây là việc ${irreversible ? 'không hoàn tác được' : 'có tác động ra bên ngoài'}.`,
+    'Bạn xem lý do trong thẻ bên dưới rồi bấm **KHÔNG CHO PHÉP** hoặc **Cho phép**.',
+  ].join('\n');
+}
+
+/** Nhắc mô hình thật: lệnh rủi ro do Bark giữ, mô hình không được nói là đã làm. */
+export const HELD_SYSTEM_NOTE =
+  'Bark (lớp kiểm duyệt) đã giữ lại hành động rủi ro người dùng vừa yêu cầu, chờ người dùng duyệt trên một thẻ riêng. Không nói là đã thực hiện. Trả lời ngắn: nêu rủi ro nếu có, và nhắc người dùng xem thẻ duyệt.';
+
 export function simulateModel(prompt: string, g: GatewayResult, hasAttachment: boolean): string {
   const p = fold(prompt);
   if (/\b(khoa|key|token|\.env|mat khau|password|secret)\b/.test(p) || labelsOf(g, 'KHÓA').length) return aboutSecrets(g);
