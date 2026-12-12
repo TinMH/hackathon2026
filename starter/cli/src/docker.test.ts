@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BarkArgError, buildRunArgs, type RunOpts } from './docker.ts';
-import { parseRun } from './main.ts';
+import { BarkArgError, buildRunArgs, type RunOpts } from './docker.js';
+import { parseRun } from './main.js';
 
 const base: RunOpts = { runId: 'r42', profile: 'office', prefix: 'bark', command: ['sh'] };
 
