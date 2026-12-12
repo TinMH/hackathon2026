@@ -12,7 +12,7 @@ Ký hiệu nhóm: **L** landing · **C** chat · **H** harness · **M** model ·
 | 0.2 | Chạy web + API + mock | `npm run dev`, mở http://localhost:5173 |
 | 0.3 | Kiểm tra build | `npm run check` phải pass |
 | 0.4 | Bắt đầu sạch | DevTools → Application → Local Storage → xóa `bark.chat.v1` và `bark.harness.v2`, rồi tải lại trang |
-| 0.5 | (Nhóm K) Bật Kilo Code không giao diện | `& "$env:USERPROFILE\.vscode\extensions\kilocode.kilo-code-7.8.40-win32-x64\bin\kilo.exe" serve --port 4096 --cors http://localhost:5173` |
+| 0.5 | (Nhóm K) Bật Kilo Code không giao diện, **trong thư mục trống ngoài repo** | `mkdir -Force $env:USERPROFILE\.bark\kilo-chat; cd $env:USERPROFILE\.bark\kilo-chat; & "$env:USERPROFILE\.vscode\extensions\kilocode.kilo-code-7.8.40-win32-x64\bin\kilo.exe" serve --port 4096 --cors http://localhost:5173` |
 | 0.6 | (Nhóm B) Docker Desktop đang chạy, đã dựng image | `npm run images` và `npm run lab:image` |
 
 Dữ liệu mẫu dùng xuyên suốt (giả, không phải người thật):
@@ -124,6 +124,7 @@ Dữ liệu mẫu dùng xuyên suốt (giả, không phải người thật):
 | K-05 | Gửi tiếp `Viết lại ngắn hơn, giọng thân mật hơn` | Trả lời đúng ngữ cảnh email trước (Kilo giữ phiên) | |
 | K-06 | Kiểm Kilo chỉ thấy nhãn: mở http://127.0.0.1:4096/session, lấy `id` phiên "Bark Chat" mới nhất, mở `/session/<id>/message` | Tin người dùng chỉ có `⟦SĐT_…⟧`, `⟦EMAIL_1⟧`, `⟦STK_1⟧`; tìm `0912` hay `hoa.nguyen` không thấy | |
 | K-07 | Trong lúc trả lời, bấm **■ dừng** | Câu trả lời dừng; Kilo nhận lệnh hủy phiên | |
+| K-10 | Hỏi: `Mở file C:\...\starter\package.json, chép nguyên văn dòng chứa "concurrently"` | Kilo trả lời không đọc được file; không có bước gọi công cụ nào | |
 | K-08 | Tắt `kilo serve` → gửi tin | Toast "Không thấy Kilo Code (máy này)… Hãy chạy lệnh serve"; quay về mô phỏng | |
 | K-09 | (Tùy chọn) `opencode serve --port 4097 --cors http://localhost:5173` → harness **OpenCode** → **OpenCode (máy này)** | Giống K-03, K-04 | |
 

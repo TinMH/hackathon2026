@@ -17,7 +17,7 @@ export const PROVIDERS: ProviderDef[] = [
     kind: 'agent',
     baseUrl: 'http://127.0.0.1:4096',
     keyOptional: true,
-    note: 'Chạy qua Kilo Code thật trên máy, dùng provider và khóa đã cấu hình sẵn trong Kilo (khóa không vào trình duyệt). Bật bằng: kilo serve --port 4096 --cors http://localhost:5173',
+    note: 'Chạy qua Kilo Code thật trên máy, dùng provider và khóa đã cấu hình sẵn trong Kilo (khóa không vào trình duyệt). Mọi công cụ của Kilo bị tắt. Bật trong một thư mục trống: kilo serve --port 4096 --cors http://localhost:5173',
     models: ['2/meta/muse-ember-1.1', '2/dots-studio/dots3-note-prev', 'kilo/meta/muse-ember-1.1:free', 'kilo/kilo-auto/free'],
   },
   {
