@@ -1,9 +1,13 @@
 // Đẩy cập nhật tức thì lên màn hình duyệt (T32). Một kênh cho mỗi phiên; trình duyệt mở
-// `GET /api/events?run=<id>&t=<ui-token>`. Sự kiện: `effect` (Effect) và `run` (Run).
+// `GET /api/events?run=<id>&t=<ui-token>`. Sự kiện: `effect` (Effect), `run` (Run) và `ping`
+// (`{at}`, mỗi PING_MS). `ping` là sự kiện có tên chứ không phải dòng chú thích `: ping`, vì
+// EventSource không báo dòng chú thích cho JS: màn hình duyệt dựa vào `ping` để biết kết nối
+// còn sống (qua proxy của Vite, Control tắt thì trình duyệt không nhận được lỗi nào).
 import type { Response } from 'express';
 import type { Effect, Run, SseEvent } from '@bark/shared';
 
-const PING_MS = 15_000;
+/** Khoảng gửi `ping`. Giao diện coi kết nối đã chết nếu quá ~2 lần khoảng này không nhận gì. */
+export const PING_MS = 15_000;
 const clients = new Map<string, Set<Response>>();
 
 /** Gắn một kết nối SSE vào phiên. Trả hàm gỡ. */
@@ -20,7 +24,7 @@ export function subscribe(runId: string, res: Response): () => void {
   if (!set) clients.set(runId, (set = new Set()));
   set.add(res);
 
-  const ping = setInterval(() => write(res, ': ping\n\n'), PING_MS);
+  const ping = setInterval(() => write(res, `event: ping\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`), PING_MS);
   return () => {
     clearInterval(ping);
     const s = clients.get(runId);
