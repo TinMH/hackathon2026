@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 process.env.BARK_HOME = mkdtempSync(path.join(tmpdir(), 'bark-home-'));
-const { agentEnv, fakeKey, loadOrCreateFakeKeys } = await import('./run.js');
+const { agentEnv, fakeKey, finishLines, loadOrCreateFakeKeys } = await import('./run.js');
 
 test('khóa giả đúng định dạng bark_fake_<TÊN>_<12 ký tự>', () => {
   assert.match(fakeKey('BANK_TOKEN'), /^bark_fake_BANK_TOKEN_[A-Za-z0-9]{12}$/);
@@ -27,4 +27,23 @@ test('agent.env có proxy, mã phiên và chỉ khóa giả', () => {
   assert.throws(() => agentEnv('r1', { BANK_TOKEN: 'khoa-that-123' }), /không hợp lệ/);
   assert.throws(() => agentEnv('r1', { BANK_TOKEN: 'bark_fake_x\nEVIL=1' }), /không hợp lệ/);
   assert.throws(() => agentEnv('r1', { 'bad name': 'bark_fake_x' }), /không hợp lệ/);
+});
+
+// #103: bấm Quay lại trên trang duyệt thì Control gỡ container (mã 137); đó không phải lỗi.
+const fx = (status: string) => ({ status }) as never;
+
+test('đã quay lại: báo "đã quay lại như cũ", thoát 0, không gợi ý rollback', () => {
+  const r = finishLines({ runId: 'rabc', code: 137, status: 'rolled_back', effects: [fx('blocked'), fx('denied')], reviewUrl: 'http://x/review/rabc' });
+  assert.equal(r.exit, 0);
+  assert.match(r.lines[0], /Đã quay lại như cũ/);
+  assert.ok(r.lines.some((l) => /chặn 1 việc nguy hiểm/.test(l)));
+  assert.ok(!r.lines.some((l) => /mã thoát|rollback/.test(l)));
+});
+
+test('kết thúc thường: giữ mã thoát và gợi ý lệnh quay lại', () => {
+  const r = finishLines({ runId: 'rabc', code: 0, status: 'ended', effects: [fx('held')], reviewUrl: undefined });
+  assert.equal(r.exit, 0);
+  assert.match(r.lines[0], /Phiên dừng \(mã thoát 0\)\. 1 việc chờ duyệt/);
+  assert.match(r.lines.at(-1)!, /npm run bark -- rollback rabc/);
+  assert.equal(finishLines({ runId: 'r', code: 2, effects: null }).exit, 2);
 });

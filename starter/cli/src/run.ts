@@ -126,6 +126,39 @@ function summarize(effects: Effect[]): string {
   return `${held} việc chờ duyệt, ${blocked} việc đã bị chặn.`;
 }
 
+/**
+ * Dòng in khi phiên kết thúc và mã thoát của `bark run` (#103).
+ * Người dùng đã bấm Quay lại trên trang duyệt thì Control gỡ container (mã 137):
+ * đó là kết thúc bình thường, không phải lỗi, nên báo "đã quay lại" và thoát 0.
+ */
+export function finishLines(o: {
+  runId: string;
+  code: number;
+  status?: string;
+  effects: Effect[] | null;
+  reviewUrl?: string;
+}): { lines: string[]; exit: number } {
+  if (o.status === 'rolled_back') {
+    const blocked = o.effects?.filter((e) => e.status === 'blocked').length ?? 0;
+    return {
+      lines: [
+        '■ Đã quay lại như cũ. Máy thật không bị đụng tới.',
+        ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm; không có gì được gửi ra ngoài.`] : []),
+        ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
+      ],
+      exit: 0,
+    };
+  }
+  return {
+    lines: [
+      `■ Phiên dừng (mã thoát ${o.code}).${o.effects ? ' ' + summarize(o.effects) : ''}`,
+      ...(o.reviewUrl ? [`  Mở trang duyệt: ${o.reviewUrl}`] : []),
+      `  Quay lại như lúc nãy: npm run bark -- rollback ${o.runId}`,
+    ],
+    exit: o.code,
+  };
+}
+
 export async function runSession(cmd: RunCommand): Promise<number> {
   try {
     process.loadEnvFile(path.join(STARTER, '.env'));
@@ -243,11 +276,18 @@ export async function runSession(cmd: RunCommand): Promise<number> {
     const ok = selftest.passed === selftest.total;
     log(`  Tự kiểm: ${selftest.passed}/${selftest.total} phép thử đạt ${ok ? '✔' : '✘ ' + selftest.failed.join(', ')}`);
   }
-  await control.patchRun(runId, { status: 'ended', ...(selftest ? { selftest } : {}) });
+  // Mã 137 = container bị gỡ giữa chừng, thường do người dùng bấm Quay lại. Control chỉ ghi
+  // rolled_back sau khi gỡ xong container và volume, nên chờ một chút cho trạng thái chốt (#103).
+  let status = created ? (await control.getRun(runId))?.status : undefined;
+  for (let i = 0; created && code === 137 && status !== 'rolled_back' && i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    status = (await control.getRun(runId))?.status;
+  }
+  // Đã Quay lại thì giữ nguyên trạng thái rolled_back, không ghi đè thành ended.
+  if (status !== 'rolled_back') await control.patchRun(runId, { status: 'ended', ...(selftest ? { selftest } : {}) });
 
   const effects = created ? await control.listEffects(runId) : null;
-  log(`■ Phiên dừng (mã thoát ${code}).${effects ? ' ' + summarize(effects) : ''}`);
-  if (reviewUrl) log(`  Mở trang duyệt: ${reviewUrl}`);
-  log(`  Quay lại như lúc nãy: npm run bark -- rollback ${runId}`);
-  return code;
+  const end = finishLines({ runId, code, status, effects, reviewUrl });
+  for (const line of end.lines) log(line);
+  return end.exit;
 }
