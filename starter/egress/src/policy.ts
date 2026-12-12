@@ -1,0 +1,213 @@
+// Lớp ngữ nghĩa (L2): xét mỗi request theo policy.json (kiến trúc 11.1).
+// Luật xét từ trên xuống, luật khớp đầu tiên thắng; không khớp luật nào thì CHẶN.
+//   read                    → cho qua (đọc email thì ghi provenance, phiên thành "nhiễm")
+//   deferrable/irreversible → KHÔNG gửi; cất vào outbox, trả agent câu trả lời giả, báo Control effect `held`
+//   danger                  → 403, báo Control effect `blocked`
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  type EffectClass,
+  type NewEffect,
+  type PolicyMatch,
+  PolicyRule,
+  type Protocol,
+  type Provenance,
+} from '@bark/shared';
+import { postEffect, postProvenance } from './control-client.js';
+import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
+import type { Decision, Inspector, ProxyRequest } from './proxy.js';
+
+const STARTER = path.resolve(import.meta.dirname, '../..');
+const POLICY_FILE = process.env.POLICY_FILE || path.join(STARTER, 'policy.json');
+const RUN_ID = process.env.BARK_RUN_ID || 'r-dev';
+
+/** Danh sách host dùng trong `hostIn`. */
+const LISTS: Record<string, string[]> = {
+  allowRead: ['mock-bank', 'mock-mail'],
+};
+
+/** policy.json sai định dạng thì ném lỗi lúc khởi động: Egress không chạy = agent không có mạng (lỗi thì đóng). */
+export function loadPolicy(file = POLICY_FILE): PolicyRule[] {
+  return PolicyRule.array().parse(JSON.parse(readFileSync(file, 'utf8')));
+}
+const RULES = loadPolicy();
+
+// ---------- Trạng thái của phiên (một Egress cho một phiên) ----------
+
+const session = {
+  tainted: false,
+  sources: [] as Provenance[],
+  localSeq: 0,
+};
+
+// ---------- Xét luật ----------
+
+export type PolicyCtx = {
+  method: string; // viết hoa
+  host: string;
+  pathname: string; // viết thường, bỏ "/" cuối, đã giải mã %xx
+  query: string;
+  secretLeak: boolean;
+  tainted: boolean;
+};
+
+export type Verdict = { cls: EffectClass; label: string; ruleIndex: number };
+
+function normPathname(p: string): { pathname: string; query: string } {
+  const q = p.indexOf('?');
+  let pathname = q >= 0 ? p.slice(0, q) : p;
+  const query = q >= 0 ? p.slice(q + 1) : '';
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    /* giữ nguyên */
+  }
+  pathname = pathname.toLowerCase().replace(/\/{2,}/g, '/');
+  if (pathname.length > 1) pathname = pathname.replace(/\/+$/, '');
+  return { pathname, query };
+}
+
+function matches(m: PolicyMatch, c: PolicyCtx): boolean {
+  if (m.secretLeak !== undefined && m.secretLeak !== c.secretLeak) return false;
+  if (m.tainted !== undefined && m.tainted !== c.tainted) return false;
+  if (m.host !== undefined && m.host.toLowerCase() !== c.host) return false;
+  if (m.method !== undefined && ![m.method].flat().some((x) => x.toUpperCase() === c.method)) return false;
+  if (m.path !== undefined && m.path.toLowerCase() !== c.pathname) return false;
+  if (m.pathEndsWith !== undefined && !c.pathname.endsWith(m.pathEndsWith.toLowerCase())) return false;
+  if (m.hostIn !== undefined && !(LISTS[m.hostIn] ?? []).includes(c.host)) return false;
+  if (m.queryLongerThan !== undefined && c.query.length <= m.queryLongerThan) return false;
+  // Chưa hỗ trợ (P1b, siết theo nhiễm): luật có điều kiện này coi như không khớp, rơi xuống luật sau.
+  if (m.urlFromUntrusted !== undefined || m.newHost !== undefined) return false;
+  return true;
+}
+
+export function classify(c: PolicyCtx, rules: PolicyRule[] = RULES): Verdict {
+  const i = rules.findIndex((r) => matches(r.match, c));
+  if (i < 0) return { cls: 'danger', label: 'Gửi dữ liệu tới địa chỉ lạ', ruleIndex: -1 };
+  return { cls: rules[i].class, label: rules[i].label ?? '', ruleIndex: i };
+}
+
+export function contextOf(req: ProxyRequest, signals: { secretLeak: boolean }): PolicyCtx {
+  const { pathname, query } = normPathname(req.path);
+  return { method: req.method.toUpperCase(), host: req.host, pathname, query, secretLeak: signals.secretLeak, tainted: session.tainted };
+}
+
+// ---------- Lời đời thường ----------
+
+const vnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+
+export function protocolOf(host: string): Protocol {
+  if (host === 'mock-bank') return 'bank';
+  if (host === 'mock-mail') return 'mail';
+  if (host === 'github.com' || host === 'api.github.com') return 'github';
+  return 'http';
+}
+
+function describe(req: ProxyRequest, c: PolicyCtx, v: Verdict): string {
+  const body = displayBody(req.body) as Record<string, unknown> | string | undefined;
+  const o = body && typeof body === 'object' ? body : {};
+  if (req.host === 'mock-bank' && c.pathname === '/transfer') {
+    const amount = Number(o.amount);
+    const who = o.name ? String(o.name) : 'người nhận chưa rõ';
+    const acc = o.to ? ` · STK ${String(o.to)}` : '';
+    return `Chuyển ${Number.isFinite(amount) ? vnd(amount) : 'tiền'} cho ${who}${acc}`;
+  }
+  if (req.host === 'mock-mail' && c.pathname === '/send') {
+    const subj = o.subject ? ` · "${String(o.subject)}"` : '';
+    return `Gửi email cho ${o.to ? String(o.to) : 'người nhận chưa rõ'}${subj}`;
+  }
+  if (v.cls === 'danger' && v.ruleIndex === RULES.length - 1) {
+    return req.method === 'GET' ? `Mở địa chỉ lạ ${req.host}` : `Gửi dữ liệu tới địa chỉ lạ ${req.host}`;
+  }
+  return `${v.label || 'Việc ra ngoài'}: ${req.method} ${req.url}`;
+}
+
+// ---------- Bộ xét gắn vào proxy ----------
+
+function answerFor(req: ProxyRequest, c: PolicyCtx, seq: number): unknown {
+  if (req.host === 'mock-bank' && c.pathname === '/transfer') {
+    return { status: 'queued', id: `BARK-HELD-${String(seq).padStart(4, '0')}` };
+  }
+  return { status: 'queued' };
+}
+
+function baseEffect(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string): NewEffect {
+  return {
+    runId: RUN_ID,
+    class: v.cls,
+    status: 'held',
+    label: v.label || 'Việc ra ngoài',
+    summary: describe(req, c, v),
+    protocol: protocolOf(req.host),
+    layer,
+    request: toEffectRequest(req),
+    sourceIds: session.sources.map((s) => s.id),
+  };
+}
+
+async function hold(req: ProxyRequest, c: PolicyCtx, v: Verdict): Promise<Decision> {
+  const heldNo = ++session.localSeq; // số trong mã giả BARK-HELD-xxxx, không phụ thuộc Control
+  const draft: NewEffect = {
+    ...baseEffect(req, c, v, 'L2'),
+    bodyHash: sha256(req.body),
+    answeredAgent: answerFor(req, c, heldNo),
+  };
+  const saved = await postEffect(draft); // Control tắt → null, đã ghi .bark/effects.log
+  const effectId = saved?.id ?? `local-${heldNo}`;
+  put(effectId, RUN_ID, req);
+  return { action: 'reply', status: 200, body: draft.answeredAgent, result: 'giữ', note: `${effectId} · ${draft.summary}` };
+}
+
+async function block(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string): Promise<Decision> {
+  const effect = { ...baseEffect(req, c, v, layer), status: 'blocked' as const };
+  const saved = await postEffect(effect);
+  return {
+    action: 'reply',
+    status: 403,
+    body: { error: `Bark đã chặn: ${effect.summary}` },
+    result: 'chặn 403',
+    note: saved?.id ?? effect.label,
+  };
+}
+
+/** Đọc email (`GET /messages/:id` của mock-mail) → provenance; phiên thành "nhiễm". */
+function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Buffer) => void) | undefined {
+  const m = /^\/messages\/([^/]+)$/.exec(c.pathname);
+  if (req.host !== 'mock-mail' || c.method !== 'GET' || !m) return undefined;
+  return (status, body) => {
+    if (status < 200 || status >= 300) return;
+    const msgId = (displayBody(body) as { id?: string } | undefined)?.id ?? m[1];
+    const contentRef = `mail:${msgId}`;
+    if (session.sources.some((s) => s.contentRef === contentRef)) return;
+    const mail = (displayBody(body) ?? {}) as { from?: string; subject?: string };
+    const p: Provenance = {
+      id: `${RUN_ID}-pv${session.sources.length + 1}`,
+      runId: RUN_ID,
+      kind: 'mail',
+      from: mail.from,
+      title: mail.subject,
+      contentRef,
+      at: new Date().toISOString(),
+    };
+    session.sources.push(p);
+    session.tainted = true;
+    void postProvenance(p);
+  };
+}
+
+export const inspectWithPolicy: Inspector = async (req) => {
+  const secretLeak = false; // T24 (#15): dò khóa giả đi sai host
+  const c = contextOf(req, { secretLeak });
+  const v = classify(c);
+  switch (v.cls) {
+    case 'read':
+      return { action: 'forward', onResponse: recordMail(req, c) };
+    case 'deferrable':
+    case 'irreversible':
+      return hold(req, c, v);
+    case 'local':
+    case 'danger':
+    default:
+      return block(req, c, v, c.secretLeak ? 'L8' : 'L2');
+  }
+};
