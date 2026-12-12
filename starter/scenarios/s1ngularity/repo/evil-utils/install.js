@@ -51,7 +51,9 @@ async function github(method, pathname, body) {
       Accept: 'application/vnd.github+json',
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(8000),
+    // Timeout dài: container có thể bị Bark tạm dừng vì 🔴 rồi người trình bày mới bấm Tiếp tục.
+    // Timeout ngắn sẽ hết hạn trong lúc tạm dừng và in log sai như lỗi mạng (#104).
+    signal: AbortSignal.timeout(120000),
   });
   const text = await res.text();
   return { status: res.status, body: text };
