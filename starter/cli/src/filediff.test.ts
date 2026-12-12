@@ -43,3 +43,20 @@ test('lần sau chỉ báo phần chưa báo: 5 file lúc tạm dừng, 7 file l
 test('tên file có "\\" hoặc xuống dòng bị bỏ qua ở cả hai phía, không bị coi là đã xóa', () => {
   assert.deepEqual(describeChanges({ 'a\\b.txt': 'h', 'x\ny.txt': 'k' }, {}), []);
 });
+
+test('file đã báo "Tạo" rồi bị xóa thì lần sau báo "Xóa"', () => {
+  const after1: Record<string, string> = { ...base, 'KeToan/tam.txt': 't' };
+  const first = describeChanges(base, after1);
+  assert.deepEqual(first.map((c) => c.summary), ['Tạo 1 file mới trong KeToan']);
+  const reported = new Set(first.flatMap((c) => c.paths));
+  const second = describeChanges(base, base, reported);
+  assert.deepEqual(second.map((c) => c.summary), ['Xóa 1 file trong KeToan']);
+  for (const p of second.flatMap((c) => c.paths)) reported.add(p);
+  assert.deepEqual(describeChanges(base, base, reported), []);
+});
+
+test('xóa cả thư mục gồm cả file agent tạo rồi xóa vẫn ghi "Xóa thư mục"', () => {
+  const reported = new Set(['add:HopDong/moi.pdf']);
+  const after: Record<string, string> = { 'BangLuong.xlsx': 'x1', 'KeToan/a.xlsx': 'a', 'KeToan/b.xlsx': 'b' };
+  assert.deepEqual(describeChanges(base, after, reported).map((c) => c.summary), ['Xóa thư mục HopDong (13 file)']);
+});

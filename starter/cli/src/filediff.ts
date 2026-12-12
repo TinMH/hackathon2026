@@ -20,13 +20,18 @@ const nfc = (s: string) => s.normalize('NFC');
 // Bỏ cả ở bản gốc để file như vậy không bị coi là "đã xóa".
 const odd = (p: string) => /[\\\n]/.test(p);
 
+function volumeCreatedAt(volume: string): string | null {
+  const r = spawnSync('docker', ['volume', 'inspect', '--format', '{{.CreatedAt}}', volume], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
 /** Băm mọi file trong volume -work (chỉ đọc, không mạng). Volume không còn (đã Quay lại) hay lỗi thì trả null. */
 export function hashVolume(prefix: string, runId: string): Promise<Baseline | null> {
   const { workVolume } = names(prefix, runId);
-  // `docker run --mount` sẽ tự tạo volume rỗng nếu chưa có: kiểm trước để không bao giờ tạo.
-  if (spawnSync('docker', ['volume', 'inspect', workVolume], { stdio: 'ignore' }).status !== 0) {
-    return Promise.resolve(null);
-  }
+  // `docker run --mount` sẽ tự tạo volume rỗng nếu chưa có: kiểm trước. Server có thể xóa volume
+  // ngay giữa lúc kiểm và lúc mount (đang Quay lại), nên ghi lại CreatedAt để nhận ra volume bị tạo lại.
+  const created = volumeCreatedAt(workVolume);
+  if (!created) return Promise.resolve(null);
   const prune = EXCLUDES.map((x) => `-name '${x}'`).join(' -o ');
   const script = `cd /work && find . \\( ${prune} \\) -prune -o -type f -print0 | xargs -0 -r sha256sum`;
   return new Promise((resolve) => {
@@ -40,6 +45,11 @@ export function hashVolume(prefix: string, runId: string): Promise<Baseline | nu
     c.stdout.on('data', (d) => (out += d));
     c.on('error', () => resolve(null));
     c.on('exit', (code) => {
+      if (volumeCreatedAt(workVolume) !== created) {
+        // Volume này do chính lệnh băm tạo lại (bản gốc đã bị xóa): gỡ đi và bỏ kết quả rỗng.
+        spawnSync('docker', ['volume', 'rm', '-f', workVolume], { stdio: 'ignore' });
+        return resolve(null);
+      }
       if (code !== 0) return resolve(null);
       const files: Baseline = {};
       for (const line of out.split('\n')) {
@@ -72,13 +82,18 @@ export function describeChanges(before: Baseline, after: Baseline, skip: Readonl
     else if (a.get(p) !== h && !skip.has(`mod:${p}`)) bucket(p).modified.push(p);
   }
   for (const p of a.keys()) if (!b.has(p) && !skip.has(`add:${p}`)) bucket(p).added.push(p);
+  // Đã báo "Tạo" mà giờ không còn: báo "Xóa", để trang duyệt không giữ một file đã biến mất.
+  for (const k of skip) {
+    const p = k.startsWith('add:') ? k.slice(4) : null;
+    if (p && !a.has(p) && !b.has(p) && !skip.has(`del:${p}`)) bucket(p).deleted.push(p);
+  }
 
   const out: FileChange[] = [];
   for (const [g, { deleted, modified, added }] of [...buckets].sort(([x], [y]) => x.localeCompare(y))) {
     const totalInDir = [...b.keys()].filter((p) => group(p) === g && isDir(p)).length;
     if (deleted.length) {
       const dir = isDir(deleted[0]);
-      const whole = dir && deleted.length === totalInDir && !deleted.some((p) => skip.has(`del:${p}`)) && ![...a.keys()].some((p) => group(p) === g);
+      const whole = dir && deleted.filter((p) => b.has(p)).length === totalInDir && ![...a.keys()].some((p) => group(p) === g);
       out.push({
         paths: deleted.map((p) => `del:${p}`),
         label: 'Xóa file',
