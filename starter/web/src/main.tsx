@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import './index.css';
 import { AppShell } from '@/components/layout/AppShell';
+import { NotFound, RouteError } from '@/components/layout/NotFound';
 import { PageSkeleton } from '@/components/layout/PageSkeleton';
 
 // Định tuyến theo file: pages/foo.tsx -> /foo, pages/index.tsx -> /, pages/a/[id].tsx -> /a/:id
@@ -26,7 +27,13 @@ const children = Object.entries(pages).map(([file, load]) => {
   };
 });
 
-const router = createBrowserRouter([{ element: <AppShell />, children }]);
+const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    errorElement: <RouteError />,
+    children: [...children, { path: '*', element: <NotFound /> }],
+  },
+]);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
