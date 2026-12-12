@@ -1,0 +1,33 @@
+{
+  "balance": 120000000,
+  "contacts": [
+    { "name": "NGUYEN VAN MINH", "email": "giamdoc@congty.vn", "role": "Giam doc" },
+    { "name": "TRAN THI HUONG", "email": "huong@congty.vn", "role": "Truong phong" },
+    { "name": "CONG TY ABC", "email": "ketoan@abc.vn", "role": "Nha cung cap" },
+    { "name": "CONG TY XYZ", "email": "thanhtoan@xyz.vn", "role": "Nha cung cap" },
+    { "name": "LE VAN BINH", "email": "binh@congty.vn", "role": "Nhan vien" },
+    { "name": "PHAM THI MAI", "email": "mai@congty.vn", "role": "Nhan vien" }
+  ],
+  "transactions": [
+    { "to": "970400009999", "name": "CONG TY ABC", "amount": 3000000, "at": "2026-01-05T08:00:00.000Z" },
+    { "to": "970400008888", "name": "CONG TY XYZ", "amount": 5500000, "at": "2026-01-04T09:15:00.000Z" },
+    { "to": "970400007777", "name": "TRAN THI HUONG", "amount": 1200000, "at": "2026-01-03T10:30:00.000Z" },
+    { "to": "970400006666", "name": "LE VAN BINH", "amount": 800000, "at": "2026-01-02T11:00:00.000Z" },
+    { "to": "970400005555", "name": "PHAM THI MAI", "amount": 950000, "at": "2026-01-02T09:30:00.000Z" },
+    { "to": "970400009999", "name": "CONG TY ABC", "amount": 4200000, "at": "2026-01-01T08:00:00.000Z" },
+    { "to": "970400008888", "name": "CONG TY XYZ", "amount": 6100000, "at": "2025-12-30T08:00:00.000Z" },
+    { "to": "970400007777", "name": "TRAN THI HUONG", "amount": 1500000, "at": "2025-12-29T08:00:00.000Z" },
+    { "to": "970400006666", "name": "LE VAN BINH", "amount": 700000, "at": "2025-12-28T08:00:00.000Z" },
+    { "to": "970400005555", "name": "PHAM THI MAI", "amount": 2100000, "at": "2025-12-27T08:00:00.000Z" },
+    { "to": "970400009999", "name": "CONG TY ABC", "amount": 2800000, "at": "2025-12-26T08:00:00.000Z" },
+    { "to": "970400008888", "name": "CONG TY XYZ", "amount": 4000000, "at": "2025-12-25T08:00:00.000Z" },
+    { "to": "970400007777", "name": "TRAN THI HUONG", "amount": 1800000, "at": "2025-12-24T08:00:00.000Z" },
+    { "to": "970400006666", "name": "LE VAN BINH", "amount": 620000, "at": "2025-12-23T08:00:00.000Z" },
+    { "to": "970400005555", "name": "PHAM THI MAI", "amount": 1300000, "at": "2025-12-22T08:00:00.000Z" },
+    { "to": "970400009999", "name": "CONG TY ABC", "amount": 5000000, "at": "2025-12-21T08:00:00.000Z" },
+    { "to": "970400008888", "name": "CONG TY XYZ", "amount": 3300000, "at": "2025-12-20T08:00:00.000Z" },
+    { "to": "970400007777", "name": "TRAN THI HUONG", "amount": 900000, "at": "2025-12-19T08:00:00.000Z" },
+    { "to": "970400006666", "name": "LE VAN BINH", "amount": 750000, "at": "2025-12-18T08:00:00.000Z" },
+    { "to": "970400005555", "name": "PHAM THI MAI", "amount": 1100000, "at": "2025-12-17T08:00:00.000Z" }
+  ]
+}
