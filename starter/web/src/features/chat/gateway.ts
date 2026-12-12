@@ -49,9 +49,10 @@ const DETECTORS: Detector[] = [
 export const LABEL_RE = /⟦[^⟦⟧\s]{1,16}_\d{1,6}⟧/g;
 
 /** Che dữ liệu nhạy cảm; cùng giá trị → cùng nhãn trong cả cuộc trò chuyện (vault được cập nhật tại chỗ). */
-export function redact(input: string, vault: Vault): { text: string; findings: Finding[] } {
+export function redact(input: string, vault: Vault, opts: { trusted?: boolean } = {}): { text: string; findings: Finding[] } {
   // Vô hiệu hóa nhãn giả do người khác đặt sẵn, để bước hoàn nguyên không bị lợi dụng.
-  let text = input.replace(/⟦/g, '[[').replace(/⟧/g, ']]');
+  // Văn bản tin cậy (soul.md do chính người dùng viết) được giữ nguyên dấu ⟦⟧ để ví dụ nhãn còn đúng dạng.
+  let text = opts.trusted ? input : input.replace(/⟦/g, '[[').replace(/⟧/g, ']]');
   const findings: Finding[] = [];
   const byValue = new Map(Object.entries(vault).map(([label, value]) => [value, label]));
   const count = (kind: Kind) => Object.keys(vault).filter((l) => l.startsWith(`⟦${kind}_`)).length;

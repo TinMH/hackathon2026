@@ -1,6 +1,6 @@
 // Tin nhắn kiểu ChatGPT, kèm "mặt cắt": bấm để thấy cổng Bark đã che/gỡ gì trước khi tới mô hình.
 import { Fragment, useState, type ReactNode } from 'react';
-import { Check, Copy, FileText, RotateCcw, Scissors } from 'lucide-react';
+import { Check, ChevronRight, Copy, FileText, RotateCcw, Scissors } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { BarkMark } from '@/features/landing/FloatingNav';
@@ -190,6 +190,22 @@ export function UserMessage({ msg, open, onToggle }: { msg: UserMsg; open: boole
             {g.invisible > 0 && <div className="text-draft-muted">Đã bỏ {g.invisible} ký tự ẩn (zero-width).</div>}
             {total === 0 && <div className="text-draft-muted">Không có gì cần che hay gỡ: tin nhắn đi qua nguyên vẹn.</div>}
           </div>
+          {msg.harness && (
+            <details className="group mt-3 rounded-xl border border-draft-line bg-draft-paper">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 font-draft-mono text-[11px] text-draft-ink">
+                <ChevronRight className="size-3.5 text-draft-muted transition-transform group-open:rotate-90" aria-hidden="true" />
+                SYSTEM PROMPT
+                <span className="text-draft-muted">
+                  soul.md · {msg.harness.skills} skill · {msg.harness.mcp} MCP · ~{Math.ceil(msg.harness.system.length / 4)} token
+                </span>
+                {msg.harness.removed > 0 && <span className="text-draft-orange">gỡ {msg.harness.removed} dòng trong skill</span>}
+                {msg.harness.masked > 0 && <span className="text-draft-orange">che {msg.harness.masked}</span>}
+              </summary>
+              <div className="max-h-72 overflow-y-auto border-t border-dashed border-draft-line px-3 py-2 font-draft-mono text-[11px] leading-relaxed whitespace-pre-wrap text-draft-ink">
+                <RichText text={msg.harness.system} raw />
+              </div>
+            </details>
+          )}
         </div>
       )}
     </div>
@@ -269,6 +285,7 @@ export function AssistantMessage({
               <Scissors className="size-3" />
               Bản thô · {labels ? `hoàn nguyên ${labels} nhãn` : 'không có nhãn'}
             </button>
+            <span className="ml-1 font-draft-mono text-[10px] text-draft-subtle">{msg.model ?? 'mô phỏng'}</span>
           </div>
         )}
 
