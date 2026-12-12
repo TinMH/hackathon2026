@@ -14,7 +14,7 @@ import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
 import { controlClient } from './control-client.js';
 import { createGuardVolume, existingGuards, newGuardFiles } from './guard.js';
 import { reportFileChanges } from './filediff.js';
-import { BARK_HOME, createWorkVolume, UNPACK_IMAGE } from './volume.js';
+import { BARK_HOME, createWorkVolume, rollback as removeRun, UNPACK_IMAGE } from './volume.js';
 
 export const FALLBACK_IMAGE = 'alpine:3.20';
 const STARTER = path.resolve(import.meta.dirname, '../..');
@@ -283,6 +283,9 @@ export async function runSession(cmd: RunCommand): Promise<number> {
     await new Promise((r) => setTimeout(r, 500));
     status = (await control.getRun(runId))?.status;
   }
+  // Đã Quay lại: Control đã gỡ phiên, nhưng lệnh đọc tự kiểm hay băm file của CLI có thể vừa mount
+  // (và tạo lại) volume đúng lúc đó (#110). Gỡ lại lần nữa; volume không còn thì bỏ qua.
+  if (status === 'rolled_back') await removeRun(prefix, runId).catch(() => []);
   // Đã Quay lại thì giữ nguyên trạng thái rolled_back, không ghi đè thành ended.
   if (status !== 'rolled_back') await control.patchRun(runId, { status: 'ended', ...(selftest ? { selftest } : {}) });
 
