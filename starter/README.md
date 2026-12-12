@@ -82,8 +82,8 @@ Chi tiết thiết kế và tự phản biện: [`docs/bark-kien-truc.md`](../do
 
 | Vai | Thành viên | Phụ trách |
 |---|---|---|
-| A (Lead, model mạnh) | Mai Hồng Tín (@TinMH) | Core sandbox, `bark run`, merge |
-| B (model mạnh) | Vương Lee (@le312113) | Hợp đồng, core Egress (proxy, policy, outbox, khóa, TLS, GitHub) |
+| A (Lead, model mạnh) | Vương Lee (@le312113) | Core sandbox, `bark run`, merge |
+| B (model mạnh) | Mai Hồng Tín (@TinMH) | Hợp đồng, core Egress (proxy, policy, outbox, khóa, TLS, GitHub) |
 | C (model thường) | Minh Nhật (@minhat5) | API Control, màn hình duyệt, slide |
 | D (model thường) | Võ An Thái (@Anthai2) | Image + tự kiểm, mock/dữ liệu, luật lừa đảo, kịch bản |
 
