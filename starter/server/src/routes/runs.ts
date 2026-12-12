@@ -87,10 +87,15 @@ router.get('/:id/sources/:sid', requireToken('ui'), async (req, res) => {
 
   const prov = rowToProvenance(row);
   if (prov.contentRef.startsWith('mock-mail:')) {
-    const refPath = prov.contentRef.slice('mock-mail:'.length);
+    // Dựng URL rồi kiểm lại đích: contentRef kiểu "mock-mail:@host/..." không được đưa Control đi nơi khác (A1).
+    const origin = `http://127.0.0.1:${PORTS.mockMail}`;
+    const target = new URL(prov.contentRef.slice('mock-mail:'.length), origin);
+    if (target.origin !== origin || !/^\/messages\/[^/]+$/.test(target.pathname)) {
+      throw new HttpError(400, `Nguồn ${sid} có địa chỉ không hợp lệ`);
+    }
     let data: MailMessage;
     try {
-      const upstream = await fetch(`http://127.0.0.1:${PORTS.mockMail}${refPath}`, {
+      const upstream = await fetch(target, {
         signal: AbortSignal.timeout(2000),
       });
       if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);

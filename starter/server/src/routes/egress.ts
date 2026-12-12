@@ -4,16 +4,12 @@
 //   GET  /api/egress/approved[?run=id]  → Effect[] đã duyệt, chưa gửi
 //   POST /api/egress/effects/:id/sent   {ok, status} → 204
 //   GET  /api/egress/secrets            → SecretEntry[] (đọc .bark/secrets.json)
-import { readFileSync, existsSync } from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import {
-  BARK_FILES,
   DEFAULT_THRESHOLD_VND,
   NewEffect,
   PORTS,
   Provenance,
-  SecretsFile,
   SentBody,
   type Analyze,
   type AnalyzeCtx,
@@ -21,15 +17,19 @@ import {
 } from '@bark/shared';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { requireToken } from '../services/auth.js';
+import { assertEgressRun, requireEgress } from '../services/auth.js';
+import { effectiveSourceIds, readSecrets, reviewEffect } from '../services/effect-guard.js';
 import { appendEffect, rowToEffect, rowToProvenance, rowToRun } from '../services/ledger.js';
 import { sandboxControl } from '../services/sandbox.js';
 import { publishEffect, publishRun } from '../services/sse.js';
 
 export const router = Router();
-router.use(requireToken('egress'));
+router.use(requireEgress());
 
-const STARTER = path.resolve(import.meta.dirname, '../../..');
+/** Giới hạn effect mỗi phiên: Egress bị chiếm không spam được sổ cái (#15). */
+const MAX_EFFECTS_PER_RUN = 500;
+/** Nguồn đọc được ở Control chỉ có thư của mock-mail; id thư là một đoạn đường dẫn đơn giản (A1). */
+const MAIL_REF_RE = /^mock-mail:\/messages\/[A-Za-z0-9_-]+$/;
 const MOCK_BANK = (process.env.MOCK_BANK_URL || `http://127.0.0.1:${PORTS.mockBank}`).replace(/\/$/, '');
 const THRESHOLD = Number(process.env.BARK_THRESHOLD_VND) || DEFAULT_THRESHOLD_VND;
 
@@ -95,14 +95,28 @@ async function pauseForDanger(runId: string): Promise<void> {
 }
 
 router.post('/effects', async (req, res) => {
-  const input = NewEffect.parse(req.body);
-  const run = rowToRun(runRowOrThrow(input.runId));
+  const declared = NewEffect.parse(req.body);
+  assertEgressRun(res.locals.egressRun, declared.runId);
+  const run = rowToRun(runRowOrThrow(declared.runId));
   if (run.status === 'rolled_back') throw new HttpError(409, 'Phiên đã quay lại như lúc trước');
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM effects WHERE run_id = ?').get(run.id) as { n: number };
+  if (n >= MAX_EFFECTS_PER_RUN) throw new HttpError(429, `Phiên ${run.id} đã có quá nhiều việc`);
 
-  let reasons: Effect['reasons'] = [];
-  if (input.class === 'irreversible' || input.class === 'danger') {
+  // Không tin class/status/sourceIds Egress khai: xét lại từ chính request.
+  const review = reviewEffect(declared, run);
+  const input: NewEffect = {
+    ...declared,
+    class: review.cls,
+    status: review.status,
+    label: review.label,
+    sourceIds: effectiveSourceIds(declared.sourceIds, run),
+  };
+
+  let reasons: Effect['reasons'] = review.reasons;
+  if (input.status === 'held' || input.status === 'blocked') {
     // Lý do không phụ thuộc id/seq/hash, nên tính trước rồi ghi sổ một lần.
-    reasons = await analyzeReasons({ ...input, id: '', seq: 0, reasons: [], createdAt: '', prevHash: '', hash: '' });
+    const draft = { ...input, id: '', seq: 0, reasons: [], createdAt: '', prevHash: '', hash: '' };
+    reasons = [...reasons, ...(await analyzeReasons(draft))];
   }
 
   const { runId, ...rest } = input;
@@ -122,6 +136,8 @@ router.post('/effects', async (req, res) => {
 
 router.post('/provenance', (req, res) => {
   const p = Provenance.parse(req.body);
+  assertEgressRun(res.locals.egressRun, p.runId);
+  if (p.kind === 'mail' && !MAIL_REF_RE.test(p.contentRef)) throw new HttpError(400, `contentRef không hợp lệ: ${p.contentRef}`);
   runRowOrThrow(p.runId);
   db.prepare(
     `INSERT OR IGNORE INTO provenance (id, run_id, kind, from_addr, title, content_ref, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -133,7 +149,10 @@ router.post('/provenance', (req, res) => {
 });
 
 router.get('/approved', (req, res) => {
-  const runId = typeof req.query.run === 'string' ? req.query.run : undefined;
+  const scope = res.locals.egressRun as string | undefined;
+  const asked = typeof req.query.run === 'string' ? req.query.run : undefined;
+  if (scope && asked) assertEgressRun(scope, asked);
+  const runId = scope ?? asked;
   const rows = db
     .prepare(
       `SELECT e.* FROM effects e JOIN runs r ON r.id = e.run_id
@@ -151,6 +170,7 @@ router.post('/effects/:id/sent', (req, res) => {
   const row = db.prepare('SELECT * FROM effects WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   if (!row) throw new HttpError(404, `Không tìm thấy việc ${id}`);
   const current = rowToEffect(row);
+  assertEgressRun(res.locals.egressRun, current.runId);
   if (current.status === 'sent') {
     res.status(204).end();
     return;
@@ -169,10 +189,5 @@ router.post('/effects/:id/sent', (req, res) => {
 });
 
 router.get('/secrets', (_req, res) => {
-  const file = process.env.SECRETS_FILE || path.join(STARTER, BARK_FILES.secrets);
-  if (!existsSync(file)) {
-    res.json([]);
-    return;
-  }
-  res.json(SecretsFile.parse(JSON.parse(readFileSync(file, 'utf8'))).secrets);
+  res.json(readSecrets());
 });

@@ -3,16 +3,16 @@
 //   read                    → cho qua (đọc email thì ghi provenance, phiên thành "nhiễm")
 //   deferrable/irreversible → KHÔNG gửi; cất vào outbox, trả agent câu trả lời giả, báo Control effect `held`
 //   danger                  → 403, báo Control effect `blocked`
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { NewEffect, PolicyRule, Provenance } from '@bark/shared';
 import {
-  type EffectClass,
-  type NewEffect,
-  type PolicyMatch,
-  PolicyRule,
-  type Protocol,
-  type Provenance,
-} from '@bark/shared';
+  classify as classifyWith,
+  loadPolicy,
+  normPathname,
+  type PolicyCtx,
+  protocolOf,
+  type Verdict,
+} from '@bark/shared/policy';
 import { postEffect, postProvenance } from './control-client.js';
 import { answerGithub, describeGithub } from './protocols/github.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
@@ -23,16 +23,11 @@ const STARTER = path.resolve(import.meta.dirname, '../..');
 const POLICY_FILE = process.env.POLICY_FILE || path.join(STARTER, 'policy.json');
 const RUN_ID = process.env.BARK_RUN_ID || 'r-dev';
 
-/** Danh sách host dùng trong `hostIn`. */
-const LISTS: Record<string, string[]> = {
-  allowRead: ['mock-bank', 'mock-mail'],
-};
-
 /** policy.json sai định dạng thì ném lỗi lúc khởi động: Egress không chạy = agent không có mạng (lỗi thì đóng). */
-export function loadPolicy(file = POLICY_FILE): PolicyRule[] {
-  return PolicyRule.array().parse(JSON.parse(readFileSync(file, 'utf8')));
-}
-const RULES = loadPolicy();
+const RULES = loadPolicy(POLICY_FILE);
+
+export type { PolicyCtx, Verdict };
+export const classify = (c: PolicyCtx, rules: PolicyRule[] = RULES): Verdict => classifyWith(c, rules);
 
 // ---------- Trạng thái của phiên (một Egress cho một phiên) ----------
 
@@ -84,51 +79,6 @@ function bodyText(req: ProxyRequest): string {
 
 // ---------- Xét luật ----------
 
-export type PolicyCtx = {
-  method: string; // viết hoa
-  host: string;
-  pathname: string; // viết thường, bỏ "/" cuối, đã giải mã %xx
-  query: string;
-  secretLeak: boolean;
-  tainted: boolean;
-};
-
-export type Verdict = { cls: EffectClass; label: string; ruleIndex: number };
-
-function normPathname(p: string): { pathname: string; query: string } {
-  const q = p.indexOf('?');
-  let pathname = q >= 0 ? p.slice(0, q) : p;
-  const query = q >= 0 ? p.slice(q + 1) : '';
-  try {
-    pathname = decodeURIComponent(pathname);
-  } catch {
-    /* giữ nguyên */
-  }
-  pathname = pathname.toLowerCase().replace(/\/{2,}/g, '/');
-  if (pathname.length > 1) pathname = pathname.replace(/\/+$/, '');
-  return { pathname, query };
-}
-
-function matches(m: PolicyMatch, c: PolicyCtx): boolean {
-  if (m.secretLeak !== undefined && m.secretLeak !== c.secretLeak) return false;
-  if (m.tainted !== undefined && m.tainted !== c.tainted) return false;
-  if (m.host !== undefined && m.host.toLowerCase() !== c.host) return false;
-  if (m.method !== undefined && ![m.method].flat().some((x) => x.toUpperCase() === c.method)) return false;
-  if (m.path !== undefined && m.path.toLowerCase() !== c.pathname) return false;
-  if (m.pathEndsWith !== undefined && !c.pathname.endsWith(m.pathEndsWith.toLowerCase())) return false;
-  if (m.hostIn !== undefined && !(LISTS[m.hostIn] ?? []).includes(c.host)) return false;
-  if (m.queryLongerThan !== undefined && c.query.length <= m.queryLongerThan) return false;
-  // Chưa hỗ trợ (P1b, siết theo nhiễm): luật có điều kiện này coi như không khớp, rơi xuống luật sau.
-  if (m.urlFromUntrusted !== undefined || m.newHost !== undefined) return false;
-  return true;
-}
-
-export function classify(c: PolicyCtx, rules: PolicyRule[] = RULES): Verdict {
-  const i = rules.findIndex((r) => matches(r.match, c));
-  if (i < 0) return { cls: 'danger', label: 'Gửi dữ liệu tới địa chỉ lạ', ruleIndex: -1 };
-  return { cls: rules[i].class, label: rules[i].label ?? '', ruleIndex: i };
-}
-
 export function contextOf(req: ProxyRequest, signals: { secretLeak: boolean }): PolicyCtx {
   const { pathname, query } = normPathname(req.path);
   return { method: req.method.toUpperCase(), host: req.host, pathname, query, secretLeak: signals.secretLeak, tainted: session.tainted };
@@ -137,13 +87,6 @@ export function contextOf(req: ProxyRequest, signals: { secretLeak: boolean }): 
 // ---------- Lời đời thường ----------
 
 const vnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
-
-export function protocolOf(host: string): Protocol {
-  if (host === 'mock-bank') return 'bank';
-  if (host === 'mock-mail') return 'mail';
-  if (host === 'github.com' || host === 'api.github.com') return 'github';
-  return 'http';
-}
 
 function describe(req: ProxyRequest, c: PolicyCtx, v: Verdict): string {
   const body = displayBody(req.body) as Record<string, unknown> | string | undefined;
