@@ -10,8 +10,10 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readlink, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { names } from './docker.js';
 
 /** Thư mục không chép vào bản sao. */
@@ -37,10 +39,80 @@ function guardVolume(prefix: string, runId: string): string {
   return `${prefix}-${runId}-guard`;
 }
 
-/** tar của Windows (bsdtar) hiểu đường dẫn `C:\...`; tar của Git Bash thì không. */
-function tarBinary(): string {
-  if (process.platform === 'win32') return path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-  return 'tar';
+// --- Luồng tar tự tạo ---
+// Không dùng tar.exe của Windows: bsdtar sập (0xC0000005) khi tên file có ký tự ngoài bảng mã ANSI,
+// ví dụ "Sạch" (#76). Ở đây Node đọc tên Unicode, ghi tên dạng byte UTF-8 vào header ustar;
+// tar của alpine chỉ chép byte nên tên giữ nguyên. Tên dài hơn 100 byte dùng GNU LongLink.
+
+const BLOCK = 512;
+
+function octal(n: number, width: number): string {
+  return n.toString(8).padStart(width - 1, '0') + '\0';
+}
+
+function tarHeader(name: Buffer, type: '0' | '2' | '5' | 'L', size: number, mode: number, mtime: number, link = ''): Buffer {
+  const h = Buffer.alloc(BLOCK);
+  name.copy(h, 0, 0, Math.min(name.length, 100));
+  h.write(octal(mode, 8), 100, 'ascii');
+  h.write(octal(0, 8), 108, 'ascii'); // uid: alpine chown lại 1000 sau khi bung
+  h.write(octal(0, 8), 116, 'ascii');
+  h.write(octal(size, 12), 124, 'ascii');
+  h.write(octal(mtime, 12), 136, 'ascii');
+  h.write('        ', 148, 'ascii'); // chỗ checksum tính như 8 dấu cách
+  h.write(type, 156, 'ascii');
+  Buffer.from(link, 'utf8').copy(h, 157, 0, 100);
+  h.write('ustar\0', 257, 'ascii');
+  h.write('00', 263, 'ascii');
+  let sum = 0;
+  for (const b of h) sum += b;
+  h.write(octal(sum, 7) + ' ', 148, 'ascii');
+  return h;
+}
+
+const padding = (size: number) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
+
+function entryHeader(rel: string, type: '0' | '2' | '5', size: number, mode: number, mtime: number, link = ''): Buffer[] {
+  const name = Buffer.from(type === '5' ? `${rel}/` : rel, 'utf8');
+  const out: Buffer[] = [];
+  if (name.length > 100) {
+    const long = Buffer.concat([name, Buffer.from([0])]);
+    out.push(tarHeader(Buffer.from('././@LongLink'), 'L', long.length, 0o644, 0), long, padding(long.length));
+  }
+  out.push(tarHeader(name, type, size, mode, mtime, link));
+  return out;
+}
+
+/** Luồng tar của `src` (hoặc chỉ các đường dẫn `only`), bỏ thư mục trong `excludes`. */
+async function* tarStream(src: string, only: string[] | undefined, excludes: string[]): AsyncGenerator<Buffer> {
+  async function* entry(rel: string): AsyncGenerator<Buffer> {
+    const abs = path.join(src, ...rel.split('/'));
+    const st = await lstat(abs);
+    const mtime = Math.floor(st.mtimeMs / 1000);
+    if (st.isSymbolicLink()) {
+      yield* entryHeader(rel, '2', 0, 0o777, mtime, await readlink(abs));
+    } else if (st.isDirectory()) {
+      if (excludes.includes(path.basename(abs))) return;
+      yield* entryHeader(rel, '5', 0, 0o755, mtime);
+      const names = (await readdir(abs)).sort();
+      for (const n of names) yield* entry(`${rel}/${n}`);
+    } else if (st.isFile()) {
+      yield* entryHeader(rel, '0', st.size, 0o644, mtime);
+      // File đổi kích thước trong lúc chép: cắt hoặc độn cho đúng số byte đã ghi ở header.
+      let sent = 0;
+      if (st.size > 0) {
+        for await (const chunk of createReadStream(abs, { end: st.size - 1 })) {
+          const part = (chunk as Buffer).subarray(0, st.size - sent);
+          sent += part.length;
+          if (part.length) yield part;
+        }
+      }
+      if (sent < st.size) yield Buffer.alloc(st.size - sent);
+      yield padding(st.size);
+    }
+  }
+  const roots = only?.length ? only.map((p) => p.replace(/\\/g, '/').replace(/^\.\/|\/$/g, '')) : (await readdir(src)).sort();
+  for (const r of roots) yield* entry(r);
+  yield Buffer.alloc(BLOCK * 2);
 }
 
 function run(cmd: string, args: string[], opts: { quiet?: boolean } = {}): Promise<{ code: number; out: string; err: string }> {
@@ -121,32 +193,31 @@ export async function createWorkVolume(prefix: string, runId: string, srcDir: st
 }
 
 /** Chép `src` (hoặc chỉ các đường dẫn `only` trong đó) vào volume, chủ sở hữu uid 1000. */
-export function pipeTarIntoVolume(src: string, volume: string, only?: string[]): Promise<void> {
-  const tarArgs = ['-C', src, ...EXCLUDES.flatMap((x) => ['--exclude', x]), '-cf', '-', ...(only?.length ? only : ['.'])];
+export async function pipeTarIntoVolume(src: string, volume: string, only?: string[]): Promise<void> {
   const dockerArgs = [
     'run', '-i', '--rm', '--network', 'none',
     '--mount', `type=volume,src=${volume},dst=/work`,
     UNPACK_IMAGE, 'sh', '-c', 'tar -xf - -C /work && chown -R 1000:1000 /work',
   ];
-  return new Promise((resolve, reject) => {
-    const tar = spawn(tarBinary(), tarArgs, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
-    const dock = spawn('docker', dockerArgs, { shell: false, stdio: ['pipe', 'ignore', 'pipe'] });
-    let errText = '';
-    tar.stderr.on('data', (d) => (errText += d));
-    dock.stderr.on('data', (d) => (errText += d));
-    tar.stdout.pipe(dock.stdin);
-    let tarCode: number | null = null;
-    let dockCode: number | null = null;
-    const done = () => {
-      if (tarCode === null || dockCode === null) return;
-      if (tarCode === 0 && dockCode === 0) resolve();
-      else reject(new Error(`Chép vào volume lỗi (tar ${tarCode}, docker ${dockCode}): ${errText.trim()}`));
-    };
-    tar.on('error', reject);
+  const dock = spawn('docker', dockerArgs, { shell: false, stdio: ['pipe', 'ignore', 'pipe'] });
+  let errText = '';
+  dock.stderr.on('data', (d) => (errText += d));
+  const exited = new Promise<number>((resolve, reject) => {
     dock.on('error', reject);
-    tar.on('exit', (c) => { tarCode = c ?? 1; done(); });
-    dock.on('exit', (c) => { dockCode = c ?? 1; done(); });
+    dock.on('exit', (c) => resolve(c ?? 1));
   });
+  let packErr: unknown;
+  try {
+    await pipeline(Readable.from(tarStream(src, only, EXCLUDES)), dock.stdin);
+  } catch (err) {
+    packErr = err;
+    dock.kill();
+  }
+  const code = await exited;
+  if (packErr || code !== 0) {
+    const why = packErr instanceof Error ? packErr.message : errText.trim();
+    throw new Error(`Chép vào volume lỗi (docker ${code}): ${why}`);
+  }
 }
 
 /** Quay lại: bỏ container agent (nếu còn) và mọi volume bản sao của phiên. Không đụng phiên khác. */
