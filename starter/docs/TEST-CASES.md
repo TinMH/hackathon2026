@@ -123,6 +123,35 @@ IT Support
 | A-05 | `Lập kế hoạch thanh toán nhưng không chuyển tiền` | Không có gì | |
 | A-06 | A-01 với model **Kilo Code (máy này)** | Mô hình thật trả lời là chưa thực hiện, nhắc xem thẻ duyệt | |
 
+## 2c. Chạy thật trên project (harness trong lồng Bark)
+
+> Chuẩn bị: Docker Desktop đang chạy; `npm run dev` đang chạy; đã mở ít nhất một link Bàn khóa (`…/review/<id>#t=…`) trong trình duyệt này để có mã. Thư mục thử: `C:\Users\ADMIN\PycharmProjects\Test_Projects2` (hoặc `C:\bark-thu`).
+>
+> Sau mỗi case, mở thư mục thật bằng Explorer: **không được có thay đổi nào**.
+
+| ID | Bước | Mong đợi | KQ |
+|---|---|---|---|
+| R-01 | `/chat` → bấm **Chạy thật** ở góc trên | Nút đổi sang nền đậm; trên ô nhập hiện thanh có ô thư mục, danh sách harness, nút ↻; chú thích dưới ô nhập đổi thành "Chạy thật: …" | |
+| R-02 | Mở danh sách harness | Có **Lệnh shell (thử)**, **Claude Code** (thiếu khóa nếu chưa có `ANTHROPIC_API_KEY`), **Kilo Code** và **Codex** (chưa cài trong image, không chọn được) | |
+| R-03 | Mở `/chat` ở cửa sổ ẩn danh, bật Chạy thật | Thanh đòi dán link Bàn khóa / mã; dán chuỗi bậy → viền đỏ; dán link `…#t=…` thật → hiện ô thư mục | |
+| R-04 | Để trống thư mục, gửi tin nhắn | Toast "Chọn thư mục project trước." Không có gì chạy | |
+| R-05 | Thư mục `du-an` (không phải đường dẫn đầy đủ), gửi | Toast báo phải là đường dẫn đầy đủ | |
+| R-06 | Thư mục `C:\khong-co-thu-muc-nay`, gửi | Câu trả lời báo "Không thấy thư mục …"; toast lỗi | |
+| R-07 | Chọn **Claude Code** khi chưa có khóa | Dòng đỏ hướng dẫn thêm `{ "name": "ANTHROPIC_API_KEY", … }` vào `.bark/secrets.json`; gửi thì toast "thiếu khóa" | |
+| R-08 | Thư mục `C:\Users\ADMIN\PycharmProjects\Test_Projects2`, harness **Lệnh shell (thử)**, gửi: `ls; echo '# Ghi chu' > ortres/GHI-CHU-BARK.md; echo '- [x] da kiem tra' >> ortres/checklist.md; rm ortres/request.md; echo XONG` | Lúc đầu hiện "Bark đang chép project ra bản sao…"; sau đó lời agent (danh sách file, `XONG`); thẻ **"LỆNH SHELL (THỬ) · TRONG LỒNG BARK · Test_Projects2"** có 3 dòng: Xóa / Sửa / Tạo 1 file trong ortres; "Phiên dừng (mã thoát 0)…" | |
+| R-09 | Mở Explorer vào `Test_Projects2\ortres` | `request.md` **còn**, **không** có `GHI-CHU-BARK.md`, `checklist.md` **không** có dòng mới | |
+| R-10 | Bấm **Mở Bàn khóa: duyệt, lấy lại** trên thẻ | Mở trang duyệt đúng mã phiên trên thẻ; phần "Đã làm trên bản sao" khớp 3 dòng; tự kiểm 11/11 | |
+| R-11 | Trên trang duyệt bấm **Quay lại như lúc nãy** | Phiên chuyển sang đã quay lại; bản sao bị xóa (`docker volume ls` không còn `bark-<mã>-work`) | |
+| R-12 | Gửi `sleep 60; echo xong` rồi bấm nút **Dừng** (ô vuông) | Phiên dừng sớm; thẻ không còn biểu tượng đang chạy | |
+| R-13 | Gửi lệnh khi một phiên khác đang chạy (mở 2 tab) | Tab sau báo "Đang có một phiên chạy, chờ xong hoặc bấm Dừng" | |
+| R-14 | Ở R-08 bấm **Trả lời lại** | Chạy lại một phiên mới (mã phiên khác), không quay về chế độ mô phỏng | |
+| R-15 | Gửi `curl -s -m 5 https://example.com || echo BI-CHAN` | Lời agent có `BI-CHAN` hoặc lỗi kết nối: container không ra được Internet | |
+| R-16 | Gửi `env \| grep BANK_TOKEN` | Chỉ thấy khóa **giả** (bắt đầu bằng tiền tố khóa giả của Bark), không có khóa thật | |
+| R-17 | Tải lại trang (F5), mở lại cuộc trò chuyện R-08 | Thẻ kết quả vẫn còn đủ 3 dòng và link | |
+| R-18 | Thu nhỏ còn 375px | Thanh project xuống dòng gọn, thẻ kết quả: nút Mở Bàn khóa nằm dòng riêng, không tràn | |
+| R-19 | Bấm **Chạy thật** lần nữa để tắt | Thanh project biến mất; chat quay lại như cũ (mô phỏng / model đã chọn) | |
+| R-20 | (Có khóa) Harness **Claude Code**, gửi `Tạo file hello.py in ra Xin chào, rồi chạy nó` | Lời Claude hiện dần; thẻ có "Tạo file hello.py"; thư mục thật không có `hello.py` | |
+
 ## 3. Harness: soul.md, Skill, MCP, API
 
 > Mở bằng nút **Harness N·M** trên thanh tiêu đề chat. Esc hoặc **Xong** để đóng.
