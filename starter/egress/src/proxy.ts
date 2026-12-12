@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { EGRESS_SOCKET, PORTS } from '@bark/shared';
 import { normalizeHost, upstreamFor } from './hosts.js';
 import { logInfo, logRequest } from './log.js';
+import { inspectWithPolicy } from './policy.js';
 
 /** Request agent gửi, đã đọc trọn body. `url` luôn ở dạng tuyệt đối `http://host/path`. */
 export type ProxyRequest = {
@@ -53,7 +54,7 @@ export function blocked(host: string, note = 'không tra DNS'): Decision {
   return { action: 'reply', status: 403, body: { error: `Bark đã chặn: ${host} không được phép` }, result: 'chặn 403', note };
 }
 
-/** Bộ xét mặc định (T20): chỉ cho tới host trong bảng. T23 thay bằng bộ xét theo policy.json. */
+/** Bộ xét đơn giản (T20): chỉ cho tới host trong bảng. Mặc định dùng bộ xét theo policy.json (T23). */
 export const allowKnownHosts: Inspector = (req) => (upstreamFor(req.host) ? { action: 'forward' } : blocked(req.host));
 
 function cleanHeaders(raw: http.IncomingHttpHeaders): Record<string, string> {
@@ -156,7 +157,7 @@ function forward(
   out.end(preq.body);
 }
 
-export function createProxy(inspect: Inspector = allowKnownHosts): http.Server {
+export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server {
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? 'GET';
     const target = parseTarget(req);
