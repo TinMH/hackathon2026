@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: Number(env.WEB_PORT ?? 5173),
       host: true, // cho máy khác trong mạng LAN xem demo
-      proxy: { '/api': `http://localhost:${env.PORT ?? 3000}` },
+      proxy: { '/api': `http://localhost:${env.PORT ?? 3001}` },
     },
   };
 });

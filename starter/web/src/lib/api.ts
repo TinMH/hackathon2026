@@ -1,4 +1,4 @@
-// Client gọi API dùng chung. Dev: Vite proxy /api -> :3000. Prod: cùng origin.
+// Client gọi API dùng chung. Dev: Vite proxy /api -> :3001. Prod: cùng origin.
 import { useCallback, useEffect, useState } from 'react';
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
