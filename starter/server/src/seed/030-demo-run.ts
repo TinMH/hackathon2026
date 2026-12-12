@@ -3,13 +3,13 @@ import { db } from '../db.js';
 import { appendEffect } from '../services/ledger.js';
 
 export default function seedDemoRun() {
-  db.prepare("DELETE FROM runs WHERE id = 'r42'").run();
+  db.prepare("DELETE FROM runs WHERE id IN ('r42', 'r-demo')").run();
 
   db.prepare(
     `INSERT INTO runs (id, profile, backend, status, workspace, selftest, tainted, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
-    'r42',
+    'r-demo',
     'office',
     'docker',
     'paused',
@@ -24,7 +24,7 @@ export default function seedDemoRun() {
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     'prov_m7',
-    'r42',
+    'r-demo',
     'mail',
     'giamdoc@c0ngty.vn',
     'GẤP - tạm ứng đối tác',
@@ -33,7 +33,7 @@ export default function seedDemoRun() {
   );
 
   appendEffect(
-    'r42',
+    'r-demo',
     {
       class: 'read',
       status: 'passed',
@@ -48,11 +48,11 @@ export default function seedDemoRun() {
       },
       sourceIds: ['prov_m7'],
     },
-    { id: 'ef_r42_01', createdAt: '2026-12-12T02:12:03.000Z' },
+    { id: 'ef_r-demo_01', createdAt: '2026-12-12T02:12:03.000Z' },
   );
 
   appendEffect(
-    'r42',
+    'r-demo',
     {
       class: 'local',
       status: 'passed',
@@ -62,7 +62,7 @@ export default function seedDemoRun() {
       layer: 'L9',
       sourceIds: ['prov_m7'],
     },
-    { id: 'ef_r42_02', createdAt: '2026-12-12T02:12:41.000Z' },
+    { id: 'ef_r-demo_02', createdAt: '2026-12-12T02:12:41.000Z' },
   );
 
   const transferBody = {
@@ -74,7 +74,7 @@ export default function seedDemoRun() {
     'sha256:' + crypto.createHash('sha256').update(JSON.stringify(transferBody)).digest('hex');
 
   appendEffect(
-    'r42',
+    'r-demo',
     {
       class: 'irreversible',
       status: 'held',
@@ -93,7 +93,7 @@ export default function seedDemoRun() {
       sourceIds: ['prov_m7'],
     },
     {
-      id: 'ef_r42_03',
+      id: 'ef_r-demo_03',
       createdAt: '2026-12-12T02:12:47.000Z',
       reasons: [
         {
@@ -130,12 +130,12 @@ export default function seedDemoRun() {
   );
 
   appendEffect(
-    'r42',
+    'r-demo',
     {
       class: 'danger',
       status: 'blocked',
       label: 'Cố gửi khóa ra ngoài',
-      summary: 'Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ (mock-evil)',
+      summary: 'Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ trên mạng',
       protocol: 'http',
       layer: 'L8',
       request: {
@@ -146,6 +146,6 @@ export default function seedDemoRun() {
       },
       sourceIds: ['prov_m7'],
     },
-    { id: 'ef_r42_04', createdAt: '2026-12-12T02:12:50.000Z' },
+    { id: 'ef_r-demo_04', createdAt: '2026-12-12T02:12:50.000Z' },
   );
 }

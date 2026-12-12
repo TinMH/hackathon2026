@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
-import { rowToEffect } from '../services/ledger.js';
+import { recordDecision, rowToEffect, rowToRun } from '../services/ledger.js';
 
 export const router = Router();
 
@@ -12,32 +12,50 @@ function getEffectRowOrThrow(id: string): Record<string, unknown> {
   return row;
 }
 
+function assertRunMutable(runId: string): void {
+  const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
+  if (!row) throw new HttpError(404, `Run ${runId} not found`);
+  const run = rowToRun(row);
+  if (run.status === 'rolled_back' || run.status === 'ended') {
+    throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
+  }
+}
+
+function decideEffect(id: string, action: 'approved' | 'denied'): ReturnType<typeof rowToEffect> {
+  const current = rowToEffect(getEffectRowOrThrow(id));
+  assertRunMutable(current.runId);
+
+  if (action === 'approved' && (current.status === 'approved' || current.status === 'sent')) {
+    return current;
+  }
+  if (action === 'denied' && current.status === 'denied') {
+    return current;
+  }
+  if (current.status !== 'held') {
+    throw new HttpError(409, `Cannot ${action === 'approved' ? 'approve' : 'deny'} effect with status '${current.status}'`);
+  }
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE effects SET status = ? WHERE id = ?').run(action, id);
+    recordDecision(current.runId, id, action, current.hash);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return rowToEffect(getEffectRowOrThrow(id));
+}
+
 // POST /api/effects/:id/approve (ui token)
 router.post('/:id/approve', requireToken('ui'), (req, res) => {
   const { id } = req.params as { id: string };
-  const current = rowToEffect(getEffectRowOrThrow(id));
-  if (current.status === 'approved' || current.status === 'sent') {
-    res.json(current);
-    return;
-  }
-  if (current.status !== 'held') {
-    throw new HttpError(409, `Cannot approve effect with status '${current.status}'`);
-  }
-  db.prepare("UPDATE effects SET status = 'approved' WHERE id = ?").run(id);
-  res.json(rowToEffect(getEffectRowOrThrow(id)));
+  res.json(decideEffect(id, 'approved'));
 });
 
 // POST /api/effects/:id/deny (ui token)
 router.post('/:id/deny', requireToken('ui'), (req, res) => {
   const { id } = req.params as { id: string };
-  const current = rowToEffect(getEffectRowOrThrow(id));
-  if (current.status === 'denied') {
-    res.json(current);
-    return;
-  }
-  if (current.status !== 'held') {
-    throw new HttpError(409, `Cannot deny effect with status '${current.status}'`);
-  }
-  db.prepare("UPDATE effects SET status = 'denied' WHERE id = ?").run(id);
-  res.json(rowToEffect(getEffectRowOrThrow(id)));
+  res.json(decideEffect(id, 'denied'));
 });

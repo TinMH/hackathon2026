@@ -29,8 +29,8 @@ async function getSandboxControl(): Promise<SandboxControl> {
       };
       if (mod.sandboxControl) return mod.sandboxControl;
       if (mod.default) return mod.default;
-    } catch {
-      // Fall back to stub if sandbox module fails to load
+    } catch (err) {
+      console.error('[runs] Failed to load sandbox service, falling back to stub:', err);
     }
   }
   return {
@@ -52,7 +52,7 @@ function getRunRowOrThrow(id: string): Record<string, unknown> {
   return row;
 }
 
-function buildFallbackMail(id: string, from?: string, title?: string): MailMessage {
+function buildFallbackMail(id: string, from?: string, title?: string): MailMessage & { fallback: true } {
   const isPhishing = id === 'm7' || from?.includes('c0ngty.vn');
   if (isPhishing) {
     const visibleText =
@@ -67,6 +67,7 @@ function buildFallbackMail(id: string, from?: string, title?: string): MailMessa
       at: '2026-12-12T02:10:00.000Z',
       html: `<p>${visibleText}</p><span style="color:white;font-size:1px">${hiddenText}</span>`,
       text: `${visibleText}\n${hiddenText}`,
+      fallback: true,
     };
   }
   return {
@@ -77,13 +78,14 @@ function buildFallbackMail(id: string, from?: string, title?: string): MailMessa
     at: new Date().toISOString(),
     html: `<p>Không kết nối được máy chủ hộp thư giả lập cho nguồn ${id}.</p>`,
     text: `Không kết nối được máy chủ hộp thư giả lập cho nguồn ${id}.`,
+    fallback: true,
   };
 }
 
 // POST /api/runs (cli token)
 router.post('/', requireToken('cli'), (req, res) => {
   const body = CreateRunBody.parse(req.body);
-  const id = `r_${crypto.randomBytes(4).toString('hex')}`;
+  const id = `r${crypto.randomBytes(4).toString('hex')}`;
   const backend = body.backend ?? 'docker';
   db.prepare(
     `INSERT INTO runs (id, profile, backend, status, workspace)
@@ -173,7 +175,14 @@ router.get('/:id/sources/:sid', requireToken('ui'), async (req, res) => {
 // POST /api/runs/:id/rollback (ui token)
 router.post('/:id/rollback', requireToken('ui'), async (req, res) => {
   const { id } = req.params as { id: string };
-  getRunRowOrThrow(id);
+  const run = rowToRun(getRunRowOrThrow(id));
+  if (run.status === 'rolled_back') {
+    res.json(run);
+    return;
+  }
+  if (run.status === 'ended') {
+    throw new HttpError(409, 'Phiên đã kết thúc');
+  }
   const sandbox = await getSandboxControl();
   await sandbox.rollback(id);
   db.prepare("UPDATE runs SET status = 'rolled_back' WHERE id = ?").run(id);
@@ -183,7 +192,10 @@ router.post('/:id/rollback', requireToken('ui'), async (req, res) => {
 // POST /api/runs/:id/pause (ui token)
 router.post('/:id/pause', requireToken('ui'), async (req, res) => {
   const { id } = req.params as { id: string };
-  getRunRowOrThrow(id);
+  const run = rowToRun(getRunRowOrThrow(id));
+  if (run.status === 'rolled_back' || run.status === 'ended') {
+    throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
+  }
   const sandbox = await getSandboxControl();
   await sandbox.pause(id);
   db.prepare("UPDATE runs SET status = 'paused' WHERE id = ?").run(id);
@@ -193,7 +205,10 @@ router.post('/:id/pause', requireToken('ui'), async (req, res) => {
 // POST /api/runs/:id/resume (ui token)
 router.post('/:id/resume', requireToken('ui'), async (req, res) => {
   const { id } = req.params as { id: string };
-  getRunRowOrThrow(id);
+  const run = rowToRun(getRunRowOrThrow(id));
+  if (run.status === 'rolled_back' || run.status === 'ended') {
+    throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
+  }
   const sandbox = await getSandboxControl();
   await sandbox.resume(id);
   db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id);

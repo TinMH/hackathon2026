@@ -16,7 +16,22 @@ import type {
 } from '@bark/shared';
 import { db } from '../db.js';
 
-export const GENESIS_HASH = '0'.repeat(64);
+export const GENESIS_HASH = '0';
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ledger_events (
+    id         TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    effect_id  TEXT NOT NULL REFERENCES effects(id) ON DELETE CASCADE,
+    action     TEXT NOT NULL CHECK (action IN ('approved', 'denied')),
+    at         TEXT NOT NULL,
+    prev_hash  TEXT NOT NULL,
+    hash       TEXT NOT NULL,
+    UNIQUE (run_id, seq)
+  );
+  CREATE INDEX IF NOT EXISTS ledger_events_run ON ledger_events (run_id);
+`);
 
 type RawRunRow = {
   id: string;
@@ -62,6 +77,17 @@ type RawProvenanceRow = {
   title: string | null;
   content_ref: string;
   at: string;
+};
+
+type RawLedgerEventRow = {
+  id: string;
+  run_id: string;
+  seq: number;
+  effect_id: string;
+  action: 'approved' | 'denied';
+  at: string;
+  prev_hash: string;
+  hash: string;
 };
 
 function parseJson<T>(raw: string | null, fallback: T): T {
@@ -136,6 +162,7 @@ function canonicalize(value: unknown): unknown {
 }
 
 export type HashableEffectFields = {
+  id: string;
   runId: string;
   seq: number;
   class: EffectClass;
@@ -146,14 +173,16 @@ export type HashableEffectFields = {
   request?: EffectRequest;
   bodyHash?: string;
   answeredAgent?: unknown;
+  reasons: Reason[];
   sourceIds: string[];
   createdAt: string;
   prevHash: string;
 };
 
-/** Compute SHA-256 hash over immutable effect fields (excluding mutable status/reasons/sent_*). */
+/** Compute SHA-256 hash over immutable effect fields (including id & reasons, excluding mutable status/sent_*). */
 export function computeEffectHash(fields: HashableEffectFields): string {
   const payload = canonicalize({
+    id: fields.id,
     runId: fields.runId,
     seq: fields.seq,
     class: fields.class,
@@ -164,10 +193,26 @@ export function computeEffectHash(fields: HashableEffectFields): string {
     request: fields.request ?? null,
     bodyHash: fields.bodyHash ?? null,
     answeredAgent: fields.answeredAgent ?? null,
+    reasons: fields.reasons,
     sourceIds: fields.sourceIds,
     createdAt: fields.createdAt,
     prevHash: fields.prevHash,
   });
+  const digest = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  return `sha256:${digest}`;
+}
+
+function computeLedgerEventHash(fields: {
+  id: string;
+  runId: string;
+  seq: number;
+  effectId: string;
+  action: 'approved' | 'denied';
+  at: string;
+  effectHash: string;
+  prevHash: string;
+}): string {
+  const payload = canonicalize(fields);
   const digest = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   return `sha256:${digest}`;
 }
@@ -191,6 +236,7 @@ export function appendEffect(runId: string, input: Omit<NewEffect, 'runId'>, opt
   const reasons = opts.reasons ?? [];
 
   const hash = computeEffectHash({
+    id,
     runId,
     seq,
     class: input.class,
@@ -201,6 +247,7 @@ export function appendEffect(runId: string, input: Omit<NewEffect, 'runId'>, opt
     request: input.request,
     bodyHash: input.bodyHash,
     answeredAgent: input.answeredAgent,
+    reasons,
     sourceIds: input.sourceIds,
     createdAt,
     prevHash,
@@ -236,34 +283,118 @@ export function appendEffect(runId: string, input: Omit<NewEffect, 'runId'>, opt
   return rowToEffect(inserted);
 }
 
-/** Verify sequence continuity and SHA-256 hash chain for a run's ledger. */
-export function verifyRunLedger(runId: string): boolean {
-  const rows = db
-    .prepare('SELECT * FROM effects WHERE run_id = ? ORDER BY seq ASC')
-    .all(runId) as Record<string, unknown>[];
+/** Record an approve/deny decision into the chained `ledger_events` log. */
+export function recordDecision(
+  runId: string,
+  effectId: string,
+  action: 'approved' | 'denied',
+  effectHash: string,
+): void {
+  const last = db
+    .prepare('SELECT seq, hash FROM ledger_events WHERE run_id = ? ORDER BY seq DESC LIMIT 1')
+    .get(runId) as { seq: number; hash: string } | undefined;
 
-  let expectedPrevHash = GENESIS_HASH;
-  for (let i = 0; i < rows.length; i++) {
-    const effect = rowToEffect(rows[i]);
-    if (effect.seq !== i + 1) return false;
-    if (effect.prevHash !== expectedPrevHash) return false;
-    const recomputed = computeEffectHash({
-      runId: effect.runId,
-      seq: effect.seq,
-      class: effect.class,
-      label: effect.label,
-      summary: effect.summary,
-      protocol: effect.protocol,
-      layer: effect.layer,
-      request: effect.request,
-      bodyHash: effect.bodyHash,
-      answeredAgent: effect.answeredAgent,
-      sourceIds: effect.sourceIds,
-      createdAt: effect.createdAt,
-      prevHash: effect.prevHash,
-    });
-    if (effect.hash !== recomputed) return false;
-    expectedPrevHash = effect.hash;
+  const seq = last ? last.seq + 1 : 1;
+  const prevHash = last ? last.hash : GENESIS_HASH;
+  const id = `le_${runId}_${String(seq).padStart(3, '0')}`;
+  const at = new Date().toISOString();
+
+  const hash = computeLedgerEventHash({
+    id,
+    runId,
+    seq,
+    effectId,
+    action,
+    at,
+    effectHash,
+    prevHash,
+  });
+
+  db.prepare(
+    `INSERT INTO ledger_events (id, run_id, seq, effect_id, action, at, prev_hash, hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, runId, seq, effectId, action, at, prevHash, hash);
+}
+
+/** Verify effects chain, decision events chain, and status-to-decision consistency for a run. */
+export function verifyRunLedger(runId: string): boolean {
+  try {
+    const rows = db
+      .prepare('SELECT * FROM effects WHERE run_id = ? ORDER BY seq ASC')
+      .all(runId) as Record<string, unknown>[];
+
+    const effectHashById = new Map<string, string>();
+    const effects: Effect[] = [];
+    let expectedPrevHash = GENESIS_HASH;
+
+    for (let i = 0; i < rows.length; i++) {
+      const effect = rowToEffect(rows[i]);
+      if (effect.seq !== i + 1) return false;
+      if (effect.prevHash !== expectedPrevHash) return false;
+      const recomputed = computeEffectHash({
+        id: effect.id,
+        runId: effect.runId,
+        seq: effect.seq,
+        class: effect.class,
+        label: effect.label,
+        summary: effect.summary,
+        protocol: effect.protocol,
+        layer: effect.layer,
+        request: effect.request,
+        bodyHash: effect.bodyHash,
+        answeredAgent: effect.answeredAgent,
+        reasons: effect.reasons,
+        sourceIds: effect.sourceIds,
+        createdAt: effect.createdAt,
+        prevHash: effect.prevHash,
+      });
+      if (effect.hash !== recomputed) return false;
+      expectedPrevHash = effect.hash;
+      effectHashById.set(effect.id, effect.hash);
+      effects.push(effect);
+    }
+
+    const eventRows = db
+      .prepare('SELECT * FROM ledger_events WHERE run_id = ? ORDER BY seq ASC')
+      .all(runId) as RawLedgerEventRow[];
+
+    const decisionByEffect = new Map<string, 'approved' | 'denied'>();
+    let expectedEventPrevHash = GENESIS_HASH;
+
+    for (let i = 0; i < eventRows.length; i++) {
+      const ev = eventRows[i];
+      if (ev.seq !== i + 1) return false;
+      if (ev.prev_hash !== expectedEventPrevHash) return false;
+      const targetEffectHash = effectHashById.get(ev.effect_id);
+      if (!targetEffectHash) return false;
+      const recomputed = computeLedgerEventHash({
+        id: ev.id,
+        runId: ev.run_id,
+        seq: ev.seq,
+        effectId: ev.effect_id,
+        action: ev.action,
+        at: ev.at,
+        effectHash: targetEffectHash,
+        prevHash: ev.prev_hash,
+      });
+      if (ev.hash !== recomputed) return false;
+      expectedEventPrevHash = ev.hash;
+      decisionByEffect.set(ev.effect_id, ev.action);
+    }
+
+    for (const effect of effects) {
+      const decision = decisionByEffect.get(effect.id);
+      if (effect.status === 'approved' || effect.status === 'sent') {
+        if (decision !== 'approved') return false;
+      } else if (effect.status === 'denied') {
+        if (decision !== 'denied') return false;
+      } else if (effect.status === 'held') {
+        if (decision !== undefined) return false;
+      }
+    }
+
+    return true;
+  } catch {
+    return false;
   }
-  return true;
 }

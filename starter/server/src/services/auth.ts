@@ -14,22 +14,30 @@ const ROLE_TO_FILE: Record<TokenRole, string> = {
 };
 
 const STARTER_ROOT = path.resolve(import.meta.dirname, '../../..');
+const tokenCache = new Map<TokenRole, string>();
 
 function tokenFilePath(role: TokenRole): string {
   return path.resolve(STARTER_ROOT, ROLE_TO_FILE[role]);
 }
 
-/** Read token for a role from `.bark/<role>-token`, generating one if missing. */
+/** Read token for a role from cache or `.bark/<role>-token`, generating one if missing. */
 export function getToken(role: TokenRole): string {
+  const cached = tokenCache.get(role);
+  if (cached) return cached;
+
   const filePath = tokenFilePath(role);
   if (fs.existsSync(filePath)) {
     const existing = fs.readFileSync(filePath, 'utf8').trim();
-    if (existing.length > 0) return existing;
+    if (existing.length > 0) {
+      tokenCache.set(role, existing);
+      return existing;
+    }
   }
 
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const generated = crypto.randomBytes(24).toString('hex');
   fs.writeFileSync(filePath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
+  tokenCache.set(role, generated);
   return generated;
 }
 
@@ -61,4 +69,9 @@ export function requireToken(role: TokenRole, opts: { allowQuery?: boolean } = {
     }
     next();
   };
+}
+
+// Eagerly create all role tokens at startup so CLI and Egress can read them before any request arrives.
+for (const role of ['cli', 'ui', 'egress'] as const) {
+  getToken(role);
 }
