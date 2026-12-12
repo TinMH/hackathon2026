@@ -16,7 +16,7 @@ import { fetchMail, isMailRef } from './mail-source.js';
 const MODEL = 'claude-haiku-5-5';
 const COMPAT_URL = process.env.JUDGE_BASE_URL?.replace(/\/$/, '');
 const COMPAT_KEY = process.env.JUDGE_API_KEY;
-const COMPAT_MODEL = process.env.JUDGE_MODEL || 'meta/muse-ember';
+const COMPAT_MODEL = process.env.JUDGE_MODEL || 'meta/muse-ember-1.1';
 const TIMEOUT_MS = 15_000;
 /** Egress chỉ chờ Control 3 giây: lúc ghi effect chỉ đợi giám khảo thêm chừng này. */
 const WAIT_ON_EFFECT_MS = 2200;
