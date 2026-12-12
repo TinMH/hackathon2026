@@ -3,16 +3,13 @@
   "nav": {
     "openToc": "Open contents",
     "closeToc": "Close contents",
-    "toc": "Contents",
     "chat": "Chat",
-    "openRuns": "Open Lock Desk",
     "sections": {
       "teardown": "Exploded view",
       "cutaway": "Section A–A",
       "proof": "Proof",
       "faq": "FAQ"
-    },
-    "chatGateway": "Chat through the Bark gateway"
+    }
   },
   "hero": {
     "drawingTitle": "DRAWING NO. BRK-01 · ISOMETRIC VIEW · SCALE 1:1",
@@ -20,9 +17,6 @@
     "lead": "An <hl>isolation and approval</hl> layer for AI assistants running on your machine. No money moves, no files vanish, no keys leak until you approve.",
     "tryChat": "Try chat through Bark",
     "explode6": "↓ Explode 6 layers",
-    "bomTitle": "BILL OF MATERIALS · 6 LOCK LAYERS",
-    "detached": "OUT",
-    "attached": "IN",
     "explode": "↓ Explode",
     "reassemble": "↑ Reassemble",
     "resetAngle": "Reset angle",

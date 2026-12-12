@@ -1,5 +1,5 @@
 // Ổ khóa cơ khí 3D kiểu bản vẽ CAD, kết xuất bằng WebGPU (tự lùi về WebGL2 nếu trình duyệt chưa hỗ trợ).
-// GSAP điều khiển chuyển động: lắp ráp khi mở trang, rồi ScrollTrigger tháo từng lớp theo đúng thứ tự bảng kê.
+// GSAP điều khiển chuyển động: lắp ráp khi mở trang, rồi ScrollTrigger tháo từng lớp theo đúng thứ tự các lớp.
 // Component nặng nên được lazy-load từ HeroTeardown.
 import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from 'react';
 import { DirectionalLight, HemisphereLight, MathUtils, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from 'three/webgpu';
@@ -85,7 +85,7 @@ export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Pro
     const view = { yaw: -0.46, pitch: 0.24, lift: 0, guides: 0 };
     const enter = { scale: reduceMotion ? 1 : 0.86, spin: reduceMotion ? 0 : -1.1 };
 
-    // Cuộn trang: mỗi lớp tách ra ngay trước ngưỡng của nó trong bảng kê, không tách cùng lúc.
+    // Cuộn trang: mỗi lớp tách ra ngay trước ngưỡng của nó, không tách cùng lúc.
     const tl = gsap.timeline({ paused: true, defaults: { ease: 'power2.inOut' } });
     tl.to(view, { yaw: 0.18, pitch: 0.18, lift: 1, duration: 1, ease: 'none' }, 0);
     tl.to(view, { guides: 1, duration: 0.2, ease: 'power1.out' }, 0.04);
@@ -189,19 +189,27 @@ export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Pro
         const sx = (proj.x * 0.5 + 0.5) * w;
         const sy = (-proj.y * 0.5 + 0.5) * h;
         const dir = b.side === 'right' ? 1 : -1;
-        const ex = sx + dir * 48;
+        const ex = sx + dir * Math.max(48, (b.reach ?? 0) * h);
         const ey = MathUtils.clamp(sy + b.dy, 46, h - 46);
-        const endX = MathUtils.clamp(ex + dir * 150, 16, w - 16);
+        const [t1, t2] = g.querySelectorAll('text');
+        // Thẻ nền rộng theo dòng chữ dài nhất, và luôn nằm trọn trong khung.
+        const tw = Math.max(t1.getComputedTextLength(), t2.getComputedTextLength()) + 24;
+        const left = MathUtils.clamp(dir === 1 ? ex : ex - tw, 8, Math.max(8, w - tw - 8));
+        const near = dir === 1 ? left : left + tw;
+        const far = dir === 1 ? left + tw : left;
+        const card = g.querySelector('rect')!;
+        card.setAttribute('x', left.toFixed(1));
+        card.setAttribute('y', (ey - 28).toFixed(1));
+        card.setAttribute('width', tw.toFixed(1));
         const dot = g.querySelector('circle')!;
         dot.setAttribute('cx', sx.toFixed(1));
         dot.setAttribute('cy', sy.toFixed(1));
-        g.querySelector('polyline')!.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${endX.toFixed(1)},${ey.toFixed(1)}`);
-        const tx = (b.side === 'right' ? ex + 6 : endX).toFixed(1);
-        const [t1, t2] = g.querySelectorAll('text');
+        g.querySelector('polyline')!.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${near.toFixed(1)},${ey.toFixed(1)} ${far.toFixed(1)},${ey.toFixed(1)}`);
+        const tx = (left + 12).toFixed(1);
         t1.setAttribute('x', tx);
-        t1.setAttribute('y', (ey - 6).toFixed(1));
+        t1.setAttribute('y', (ey - 8).toFixed(1));
         t2.setAttribute('x', tx);
-        t2.setAttribute('y', (ey + 13).toFixed(1));
+        t2.setAttribute('y', (ey + 19).toFixed(1));
       });
     };
 
@@ -229,12 +237,12 @@ export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Pro
       const lift = view.lift;
       root.position.set(
         (split ? visH * camera.aspect * 0.245 : 0) * (1 - lift),
-        baseY * (1 - lift * 0.6) - lift * 0.32 + Math.sin(t * 1.25) * 0.035,
+        baseY * (1 - lift * 0.6) - lift * (split ? 0.95 : 0.32) + Math.sin(t * 1.25) * 0.035,
         0,
       );
       // Lắp ráp: to gấp 1,3 lần bản trước. Tháo rời: thu về cỡ vừa khung để móc khóa (bay cao nhất) không bị cắt.
       const [assembled, exploded] = w < 640 ? [0.78, 0.52] : w < 1024 ? [1.09, 0.92] : [1.25, 1.0];
-      root.scale.setScalar((assembled + (exploded - assembled) * lift) * enter.scale);
+      root.scale.setScalar((assembled + (exploded - assembled) * lift) * enter.scale * 0.9);
       root.rotation.y = view.yaw + enter.spin + yaw + parX;
       root.rotation.x = view.pitch + pitch + parY;
 
@@ -299,12 +307,13 @@ export default function ExplodedPadlock({ trackRef, onFrame, onReady, ref }: Pro
       <svg ref={svgRef} className="pointer-events-none absolute inset-0 size-full overflow-visible select-none" aria-hidden="true">
         {BOM_SPECS.map((b, i) => (
           <g key={b.num} data-callout={i} style={{ opacity: 0, transition: 'opacity 0.22s ease' }}>
-            <polyline points="0,0 0,0 0,0" fill="none" className="stroke-draft-ink" strokeWidth="1" />
-            <circle cx="0" cy="0" r="3" className="fill-draft-orange" />
-            <text className="fill-draft-orange font-draft-mono" fontSize="10" fontWeight="700">
-              {b.num} / {t(`bom.${b.partKey}.name`).toUpperCase()}
+            <rect height="56" rx="8" className="fill-draft-paper stroke-draft-line" />
+            <polyline points="0,0 0,0 0,0" fill="none" className="stroke-draft-ink" strokeWidth="1.25" />
+            <circle cx="0" cy="0" r="4" className="fill-draft-orange" />
+            <text className="fill-draft-ink font-draft-mono" fontSize="15" fontWeight="700">
+              <tspan className="fill-draft-orange">{b.num}</tspan> / {t(`bom.${b.partKey}.name`).toUpperCase()}
             </text>
-            <text className="fill-draft-muted font-draft-mono" fontSize="10">
+            <text className="fill-draft-ink font-draft-mono" fontSize="13">
               {t(`bom.${b.partKey}.code`)}
             </text>
           </g>
