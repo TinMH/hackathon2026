@@ -65,8 +65,8 @@ Lab bật Egress với `BARK_GATEWAY_TRACE=1`. Mỗi lần gọi mô hình, Egre
 
 ## Ghi chú
 
-- Mỗi lượt chạy dùng một workspace mới, lưu ở `starter/.bark/lab-runs/<id>/` (gồm `log.json`, `case/`, `run.sh`).
-- Mọi lượt chạy dùng **chung một Egress**. Nếu chạy nhiều lượt cùng lúc, cột Egress của mỗi lượt sẽ có cả log của lượt khác. Muốn log sạch thì chạy từng lượt.
+- Mỗi phiên dùng một workspace mới, lưu ở `starter/.bark/lab-runs/<id>/` (gồm `log.json`, `traces/`, `case/`, `lab/setup.sh`, `lab/turn.sh`).
+- Mọi phiên dùng **chung một Egress**. Nếu hai phiên chạy cùng lúc, cột Egress và cột Mô hình của mỗi phiên sẽ lẫn cả lần gọi của phiên kia. Muốn log sạch thì chạy từng phiên.
 - Các dòng `chặn 403` tới posthog, models.dev, kilo.ai, opencode.ai, cline.bot và registry.npmjs.org là telemetry hoặc tự cập nhật của agent. Bark chặn chúng là đúng. Giao diện làm mờ các dòng này và không tính vào số "chặn".
 - Kilo không dùng `--auto` thì việc nào cần hỏi quyền sẽ bị tự từ chối (chạy không tương tác). Xem L-PRM-02 trong báo cáo.
 - OpenCode chạy không tương tác cũng không có ai để hỏi, nên lab mặc định cho phép bash và edit với OpenCode. Chọn "ask" hoặc "deny bash" để thử.
