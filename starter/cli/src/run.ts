@@ -70,6 +70,11 @@ export function agentEnv(runId: string, fakeKeys: Record<string, string>): strin
     'https_proxy=http://127.0.0.1:3128',
     'NO_PROXY=',
     'no_proxy=',
+    // T25: CA của phiên do Egress ghi vào volume socket; chỉ GitHub được giải mã, host khác vẫn bị chặn.
+    'NODE_EXTRA_CA_CERTS=/run/bark/ca.pem',
+    'GIT_SSL_CAINFO=/run/bark/ca.pem',
+    'SSL_CERT_FILE=/run/bark/ca.pem',
+    'REQUESTS_CA_BUNDLE=/run/bark/ca.pem',
   ];
   for (const [k, v] of Object.entries(fakeKeys)) {
     if (!NAME_RE.test(k) || !v.startsWith(FAKE_SECRET_PREFIX) || /[\r\n]/.test(v)) {

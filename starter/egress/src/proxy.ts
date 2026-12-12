@@ -10,6 +10,7 @@ import { EGRESS_SOCKET, PORTS } from '@bark/shared';
 import { normalizeHost, upstreamFor } from './hosts.js';
 import { logInfo, logRequest } from './log.js';
 import { inspectWithPolicy } from './policy.js';
+import { interceptTls, shouldDecrypt, tunnelHostOf, writeCaFile } from './tls.js';
 
 /** Request agent gửi, đã đọc trọn body. `url` luôn ở dạng tuyệt đối `http://host/path`. */
 export type ProxyRequest = {
@@ -167,6 +168,13 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
       logRequest({ method, host: '?', path: req.url ?? '', result: 'lỗi 400' });
       return;
     }
+    // T25: request trong đường hầm TLS đã giải mã phải cùng host với CONNECT (không mượn đường hầm github để đi nơi khác).
+    const tunnel = tunnelHostOf(req.socket);
+    if (tunnel && target.host !== tunnel) {
+      replyJson(res, 421, { error: `Bark đã chặn: đường hầm tới ${tunnel} không dùng cho ${target.host}` });
+      logRequest({ method, host: target.host, path: target.path, result: 'chặn 421', note: `trong đường hầm ${tunnel}` });
+      return;
+    }
     const body = await readBody(req).catch(() => null);
     if (!body) {
       replyJson(res, 413, { error: 'Bark: request quá lớn' });
@@ -177,7 +185,7 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
       method,
       host: target.host,
       path: target.path,
-      url: `http://${target.host}${target.path}`,
+      url: `${tunnel ? 'https' : 'http'}://${target.host}${target.path}`,
       headers: cleanHeaders(req.headers),
       body,
     };
@@ -197,9 +205,14 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
     forward(decision.request ?? preq, res, decision.note, decision.onResponse, preq.path);
   });
 
-  // HTTPS qua proxy: chặn hết ở P0 (chưa giải mã TLS thì không biết bên trong là gì).
-  server.on('connect', (req, socket) => {
+  // HTTPS qua proxy: chỉ giải mã host trong danh sách của T25 (GitHub); mọi host khác vẫn chặn.
+  server.on('connect', (req, socket, head) => {
     socket.on('error', () => {}); // client ngắt sau khi bị chặn: không được làm sập Egress
+    if (shouldDecrypt(req.url ?? '')) {
+      const host = interceptTls(server, req, socket, head);
+      logRequest({ method: 'CONNECT', host, path: '', result: 'giải mã TLS', note: 'CA của phiên' });
+      return;
+    }
     const host = normalizeHost(req.url ?? '?');
     const text = JSON.stringify({ error: `Bark đã chặn: ${host} không được phép` });
     socket.end(
@@ -224,6 +237,7 @@ export function startEgress(opts: { inspect?: Inspector } = {}): Promise<http.Se
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     if (process.env.EGRESS_LISTEN === 'tcp') {
+      if (process.env.CA_FILE) writeCaFile(process.env.CA_FILE);
       const port = Number(process.env.EGRESS_PORT ?? PORTS.agentProxy);
       server.listen(port, '127.0.0.1', () => {
         logInfo(`proxy nghe http://127.0.0.1:${port}`);
@@ -234,6 +248,13 @@ export function startEgress(opts: { inspect?: Inspector } = {}): Promise<http.Se
     const sock = process.env.EGRESS_SOCKET || EGRESS_SOCKET;
     mkdirSync(path.dirname(sock), { recursive: true });
     rmSync(sock, { force: true }); // socket cũ của lần chạy trước
+    // T25: ca.pem có trước socket, nên lúc `bark run` thấy socket thì agent đã có CA để tin.
+    try {
+      writeCaFile(path.join(path.dirname(sock), 'ca.pem'));
+    } catch (err) {
+      reject(err);
+      return;
+    }
     server.listen(sock, () => {
       chmodSync(sock, 0o666); // agent chạy uid 1000 khác user của Egress
       logInfo(`proxy nghe unix:${sock}`);
