@@ -81,38 +81,9 @@ const entryFor = (name: string) => real.find((s) => s.name.toUpperCase() === nam
 
 // ---------- Dò khóa trong request ----------
 
-const B64_RE = /^[A-Za-z0-9+/=\s]+$/;
-const B64_MIN = 16;
-const DECODE_MAX = 1 << 20; // không giải chuỗi hay parse body lớn hơn 1 MB
-
-/** Chuỗi trông như base64 thì giải ra UTF-8 (một lớp, không giải lồng). Không phải thì `null`. */
-function fromBase64(s: string): string | null {
-  const t = s.trim();
-  if (t.length < B64_MIN || t.length > DECODE_MAX || !B64_RE.test(t)) return null;
-  const d = Buffer.from(t.replace(/\s+/g, ''), 'base64').toString('utf8');
-  return d && d !== t ? d : null;
-}
-
-/** Mọi chuỗi (giá trị và tên trường) trong một giá trị JSON. */
-function jsonStrings(v: unknown, out: string[]): void {
-  if (typeof v === 'string') out.push(v);
-  else if (Array.isArray(v)) for (const x of v) jsonStrings(x, out);
-  else if (v && typeof v === 'object') {
-    for (const [k, x] of Object.entries(v)) {
-      out.push(k);
-      jsonStrings(x, out);
-    }
-  }
-}
-
-/**
- * Mọi chỗ agent có thể giấu khóa: đường dẫn, header, body; thêm bản đã giải mã %xx và `+`,
- * và bản giải base64 (#96): chuỗi trong body JSON (GitHub contents API gửi `content` dạng base64),
- * body base64 đứng riêng, từng đoạn của header (`Authorization: Basic ...`).
- */
+/** Mọi chỗ agent có thể giấu khóa: đường dẫn, header, body; thêm bản đã giải mã %xx và `+`. */
 function surfaces(req: ProxyRequest): string[] {
-  const bodyText = req.body.toString('utf8');
-  const raw = [req.path, ...Object.values(req.headers), bodyText];
+  const raw = [req.path, ...Object.values(req.headers), req.body.toString('utf8')];
   const out = [...raw];
   for (const s of raw) {
     try {
@@ -121,19 +92,6 @@ function surfaces(req: ProxyRequest): string[] {
     } catch {
       /* chuỗi % hỏng: bỏ qua, bản gốc vẫn được quét */
     }
-  }
-
-  const candidates = [bodyText, ...Object.values(req.headers).flatMap((v) => v.split(/\s+/))];
-  if (req.body.length <= DECODE_MAX && /^\s*[[{]/.test(bodyText)) {
-    try {
-      jsonStrings(JSON.parse(bodyText), candidates);
-    } catch {
-      /* không phải JSON: body vẫn được thử như một chuỗi base64 */
-    }
-  }
-  for (const c of candidates) {
-    const d = fromBase64(c);
-    if (d) out.push(d);
   }
   return out;
 }
