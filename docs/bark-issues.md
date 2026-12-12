@@ -33,6 +33,19 @@ Sau CP2: A làm T47; B làm T25 → T26; C làm T34; D làm T46, T15, T17. P1b c
 3. **C, D không chờ T00 merge.** Hợp đồng đã viết sẵn ở [bark-tasks.md](bark-tasks.md) mục 3; agent dùng kiểu và API ở đó, khi T00 merge thì rebase.
 4. **Giờ 1 (CP0):** A (Lead) merge T00, đọc kết quả T01, chọn đường lùi nếu Docker có vấn đề. Từ đây mỗi làn đi tiếp theo bảng làn ở mục 2.
 
+## Chia việc tới CP2 (Lead cập nhật sau khi thử main `aac712c`)
+
+**CP0: đạt.** CP1 đạt 8/8 mục kiểm, chỉ còn thiếu T22. Bốn người làm cùng lúc, không ai phải chờ ai. Chi tiết ở #45.
+
+| Người | Issue | Cổng · tiền tố | Ai duyệt |
+|---|---|---|---|
+| **A** | #17 T32: API cho Egress và SSE *(nhận từ C)*; xong thì sửa `bark rollback` để dừng Egress | 3011 · `a1` | B |
+| **B** | #9 T22: image và container Egress *(nhận từ D)*, làm trước tiên | 3021 · `b1` | A |
+| **C** | #18 T33: màn hình duyệt nối API thật; giả SSE theo #17 | 3031, web 5201 · `c1` | A |
+| **D** | #22 T13: dữ liệu demo và `demo:reset` | 3041, web 5211 · `d1` | B (phần xóa Docker) |
+
+Merge hết bốn issue trên thì cả đội ráp **#23 I1** (vai từng người ghi ở #23). Bảng làn ở mục 2 bên dưới là kế hoạch gốc: với T22 và T32 thì làm theo bảng này.
+
 ## 1. Mốc kiểm
 
 | Mốc | Issue kiểm | Gồm các issue |
