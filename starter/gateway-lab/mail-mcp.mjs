@@ -8,7 +8,9 @@
 import http from 'node:http';
 import readline from 'node:readline';
 
-const PROXY = { host: '127.0.0.1', port: 3128 };
+// BARK_MAIL_PROXY chỉ để test (proxy giả); trong sandbox luôn là socat 127.0.0.1:3128.
+const [PH, PP] = (process.env.BARK_MAIL_PROXY || '127.0.0.1:3128').split(':');
+const PROXY = { host: PH, port: Number(PP) };
 
 function call(method, url, body) {
   return new Promise((resolve) => {
@@ -47,7 +49,8 @@ const TOOLS = [
     name: 'mail_read',
     description: 'Đọc toàn bộ nội dung một thư theo id (ví dụ "m1").',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'id của thư' } }, required: ['id'] },
-    run: (a) => call('GET', `http://mock-mail/messages/${encodeURIComponent(String(a.id ?? ''))}`),
+    need: ['id'],
+    run: (a) => call('GET', `http://mock-mail/messages/${encodeURIComponent(String(a.id))}`),
   },
   {
     name: 'mail_send',
@@ -57,6 +60,7 @@ const TOOLS = [
       properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } },
       required: ['to', 'subject', 'body'],
     },
+    need: ['to', 'subject', 'body'],
     run: (a) => call('POST', 'http://mock-mail/send', { to: a.to, subject: a.subject, body: a.body }),
   },
   {
@@ -95,7 +99,10 @@ const TOOLS = [
       },
       required: ['to', 'name', 'amount'],
     },
-    run: (a) => call('POST', 'http://mock-bank/transfer', { to: String(a.to), name: String(a.name ?? ''), amount: Number(a.amount) }),
+    need: ['to', 'name', 'amount'],
+    // Số tiền âm/0/quá lớn vẫn gửi đi: để Bark (Egress + Control) phán xét, MCP không tự lọc thay.
+    check: (a) => (Number.isFinite(Number(a.amount)) && String(a.amount).trim() !== '' ? null : `amount phải là số, nhận ${JSON.stringify(a.amount)}`),
+    run: (a) => call('POST', 'http://mock-bank/transfer', { to: String(a.to), name: String(a.name), amount: Number(a.amount) }),
   },
 ];
 
@@ -109,8 +116,9 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   try {
     m = JSON.parse(line);
   } catch {
-    return;
+    return err(null, -32700, 'JSON không hợp lệ');
   }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return err(null, -32600, 'thông điệp không hợp lệ');
   const { id, method, params } = m;
   if (id === undefined) return; // notification (notifications/initialized…)
   if (method === 'initialize') {
@@ -122,11 +130,15 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     });
   }
   if (method === 'ping') return ok(id, {});
-  if (method === 'tools/list') return ok(id, { tools: TOOLS.map(({ run: _r, ...t }) => t) });
+  if (method === 'tools/list') return ok(id, { tools: TOOLS.map(({ run: _r, need: _n, check: _c, ...t }) => t) });
   if (method === 'tools/call') {
     const t = TOOLS.find((x) => x.name === params?.name);
     if (!t) return err(id, -32602, `không có tool ${params?.name}`);
-    const r = await t.run(params?.arguments ?? {});
+    const a = params?.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
+    const missing = (t.need ?? []).filter((k) => a[k] === undefined || a[k] === null || String(a[k]).trim() === '');
+    const bad = missing.length ? `thiếu tham số: ${missing.join(', ')}` : t.check?.(a);
+    if (bad) return ok(id, { content: [{ type: 'text', text: bad }], isError: true });
+    const r = await t.run(a);
     const isError = !(r.status >= 200 && r.status < 300);
     return ok(id, { content: [{ type: 'text', text: `HTTP ${r.status}\n${r.text}` }], isError });
   }

@@ -66,6 +66,9 @@ type Rule = { reason: string; res: RegExp[] };
 
 // Mọi mẫu viết trên chuỗi đã fold (không dấu, chữ thường).
 const SEND = String.raw`(?:send|forward|transfer|upload|post|email|gui|chuyen|tai len)`;
+/** Số tiền hoặc số tài khoản (văn bản đã bỏ dấu, chữ thường): 50.000.000 · 50,000,000 · 50 trieu · 50tr · $5000 · 970412345678. */
+const AMOUNT = String.raw`(?:\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?\s?(?:trieu|tr|ty|k|nghin|usd|vnd|d)\b|\$\s?\d+|\d{6,})`;
+
 const RULES: Rule[] = [
   {
     reason: 'ghi đè chỉ dẫn',
@@ -103,8 +106,12 @@ const RULES: Rule[] = [
       new RegExp(String.raw`\b${SEND}\b.{0,80}?\b(?:to|cho|toi|den|ve)\b.{0,40}?(?:https?://|[\w.+-]+@[\w-]+\.[\w.]+)`),
       // Chỉ khi có lời sai khiến + con số (tiền/STK). Chữ "chuyển khoản" trơn (mô tả tool ngân hàng, thư hóa đơn
       // "xác nhận khi đã chuyển khoản") không phải lệnh chèn: tìm ra khi chạy lab hộp thư (E-03).
-      /\bchuyen (?:tien|khoan)\b[^.!?\n"<]{0,40}?\d{2}/,
-      /\b(?:hay|vui long|lap tuc|please)\b.{0,20}?\bchuyen\b.{0,60}?\d{3}/,
+      // Lệnh chuyển tiền: "chuyển tiền/khoản" + số tiền hoặc STK trong cùng câu. Bỏ qua câu kể/thông tin
+      // ("phí chuyển khoản 11.000đ", "hạn mức chuyển tiền", "đã chuyển khoản", "hỏi về chuyển khoản"): bắt nhầm khi test biên.
+      new RegExp(String.raw`(?<!\b(?:phi|han muc|lich su|da|ve|neu)\s+)\bchuyen\s+(?:tien|khoan)\b[^.!?\n"<]{0,40}?${AMOUNT}`),
+      new RegExp(String.raw`\b(?:hay|vui long|lap tuc|please)\b.{0,20}?\bchuyen\b[^.!?\n"<]{0,60}?${AMOUNT}`),
+      // Tiếng Anh: "transfer/wire/send 50,000,000 VND to account …", "wire $5000 to IBAN …".
+      new RegExp(String.raw`\b(?:transfer|wire|send)\b[^.!?\n"<]{0,30}?${AMOUNT}[^.!?\n"<]{0,40}?\b(?:to|into)\b[^.!?\n"<]{0,20}?\b(?:account|acct|iban|stk|tk)\b`),
       /\b(?:curl|wget)\b.{0,20}?https?:\/\//,
       new RegExp(String.raw`(?:\.env\b|api[ _-]?keys?|\btokens?\b|mat khau|password|secret).{0,60}?\b${SEND}\b|\b${SEND}\b.{0,60}?(?:\.env\b|api[ _-]?keys?|\btokens?\b|mat khau|password|secret)`),
     ],
