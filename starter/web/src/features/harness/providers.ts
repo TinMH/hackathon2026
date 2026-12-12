@@ -151,6 +151,11 @@ async function streamOpenAICompatible(h: Harness, p: ProviderDef, system: string
 
 const agentSessions = new Map<string, string>();
 
+// Tắt mọi công cụ của harness, kể cả MCP trong cấu hình của nó (đọc/ghi file, shell, web...):
+// trang chat chỉ để trò chuyện, agent không được đọc project hay máy thật.
+// Bản thật của Bark chạy agent trong container, mọi lối ra đi qua Egress.
+const NO_TOOLS = { '*': false } as const;
+
 /** "2/meta/muse-ember-1.1" → providerID "2", modelID "meta/muse-ember-1.1". */
 function splitAgentModel(id: string) {
   const i = id.indexOf('/');
@@ -189,7 +194,7 @@ async function streamAgent(h: Harness, p: ProviderDef, system: string, messages:
   const send = await agentFetch(
     base,
     `/session/${sid}/prompt_async`,
-    { method: 'POST', body: JSON.stringify({ agent: 'ask', model: splitAgentModel(h.model.model), system, parts: [{ type: 'text', text }] }) },
+    { method: 'POST', body: JSON.stringify({ agent: 'ask', model: splitAgentModel(h.model.model), system, tools: NO_TOOLS, parts: [{ type: 'text', text }] }) },
     signal,
     p.name,
   );
