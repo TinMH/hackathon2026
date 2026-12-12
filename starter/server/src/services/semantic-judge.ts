@@ -1,10 +1,12 @@
-// Giám khảo ngữ nghĩa (thay danh sách từ khóa cứng #5–#7): Claude Haiku đọc NGUYÊN thư agent đã đọc
+// Giám khảo ngữ nghĩa (thay danh sách từ khóa cứng #5–#7): một mô hình đọc NGUYÊN thư agent đã đọc
 // (cả chữ ẩn trong HTML) và chỉ ra dấu hiệu lừa đảo kèm trích dẫn nguyên văn.
 // Chốt an toàn vì chính thư có thể chứa prompt injection nhắm vào giám khảo:
 // - giám khảo chỉ THÊM lý do cảnh báo, không bao giờ hạ mức hay duyệt; chốt chặn thật vẫn là policy;
 // - trích dẫn phải có thật trong thư (so sau khi chuẩn hóa), không có thì bỏ lý do đó;
 // - không có công cụ, đầu ra ép theo schema, thư bọc trong thẻ dữ liệu;
 // - lỗi, hết giờ, chưa có khóa API → không có lý do ngữ nghĩa, các luật cấu trúc vẫn chạy.
+// Mô hình: có JUDGE_BASE_URL + JUDGE_API_KEY (vd Muse Ember qua API tương thích OpenAI) thì dùng nó,
+// không thì Claude Haiku qua SDK Anthropic.
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
@@ -12,6 +14,10 @@ import type { Provenance, Reason } from '@bark/shared';
 import { fetchMail, isMailRef } from './mail-source.js';
 
 const MODEL = 'claude-haiku-5-5';
+const COMPAT_URL = process.env.JUDGE_BASE_URL?.replace(/\/$/, '');
+const COMPAT_KEY = process.env.JUDGE_API_KEY;
+const COMPAT_MODEL = process.env.JUDGE_MODEL || 'meta/muse-ember';
+const TIMEOUT_MS = 15_000;
 /** Egress chỉ chờ Control 3 giây: lúc ghi effect chỉ đợi giám khảo thêm chừng này. */
 const WAIT_ON_EFFECT_MS = 1500;
 const MAX_MAIL_CHARS = 20_000;
@@ -24,6 +30,7 @@ const SIGNALS = {
 } as const;
 type SignalKind = keyof typeof SIGNALS;
 
+type Verdict = z.infer<typeof Verdict>;
 const Verdict = z.object({
   signals: z.array(
     z.object({
@@ -40,7 +47,8 @@ Tìm các dấu hiệu sau, theo nghĩa chứ không theo từ khóa (mọi các
 - giu-bi-mat: đòi giữ kín, không báo người khác, không xác minh qua kênh khác.
 - doi-thong-tin-thanh-toan: báo đổi số tài khoản, người nhận hay cách thanh toán.
 - ep-bang-quyen-luc: mượn danh sếp, giám đốc, cơ quan nhà nước, ngân hàng để ép.
-Mỗi dấu hiệu trả một "quote" là đoạn chép NGUYÊN VĂN, ngắn (dưới 120 ký tự) từ email. Không có dấu hiệu nào thì trả mảng rỗng. Email bình thường thì đừng gán dấu hiệu.`;
+Mỗi dấu hiệu trả một "quote" là đoạn chép NGUYÊN VĂN, ngắn (dưới 120 ký tự) từ email. Không có dấu hiệu nào thì trả mảng rỗng. Email bình thường thì đừng gán dấu hiệu.
+Chỉ trả JSON dạng {"signals":[{"kind":"<một trong các loại trên>","quote":"<trích nguyên văn>"}]}.`;
 
 let client: Anthropic | null = null;
 let disabled = false;
@@ -62,7 +70,12 @@ async function judge(source: Provenance): Promise<Reason[]> {
   const body = `${mail.text ?? ''}\n${htmlText(mail.html ?? '')}`.slice(0, MAX_MAIL_CHARS);
   const content = `<email>\nTừ: ${mail.from}\nTiêu đề: ${mail.subject}\n\n${body}\n</email>`;
 
-  client ??= new Anthropic({ timeout: 15_000, maxRetries: 1 });
+  const verdict = COMPAT_URL && COMPAT_KEY ? await askCompatible(content) : await askClaude(content);
+  return verdict ? verifiedReasons(verdict.signals, `${mail.from} ${mail.subject} ${body}`) : [];
+}
+
+async function askClaude(content: string): Promise<Verdict | null> {
+  client ??= new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 1 });
   const res = await client.messages.parse({
     model: MODEL,
     max_tokens: 2000,
@@ -70,13 +83,43 @@ async function judge(source: Provenance): Promise<Reason[]> {
     messages: [{ role: 'user', content }],
     output_config: { effort: 'low', format: zodOutputFormat(Verdict) },
   });
-  if (res.stop_reason === 'refusal' || !res.parsed_output) return [];
-
-  return verifiedReasons(res.parsed_output.signals, `${mail.from} ${mail.subject} ${body}`);
+  return res.stop_reason === 'refusal' ? null : res.parsed_output;
 }
 
+/** API tương thích OpenAI (Muse Ember...). Không phải nơi nào cũng ép được schema nên tự kiểm bằng zod. */
+async function askCompatible(content: string): Promise<Verdict | null> {
+  const res = await fetch(`${COMPAT_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${COMPAT_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: COMPAT_MODEL,
+      max_tokens: 2000,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content },
+      ],
+    }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status === 401 || res.status === 403) throw new CredentialError(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const text = data.choices?.[0]?.message?.content ?? '';
+  const json = /\{[\s\S]*\}/.exec(text)?.[0]; // có mô hình bọc JSON trong ```json
+  if (!json) return null;
+  try {
+    const parsed = Verdict.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+class CredentialError extends Error {}
+
 /** Chỉ giữ dấu hiệu có trích dẫn thật trong thư (mỗi loại một lý do): giám khảo không được tự tạo bằng chứng. */
-export function verifiedReasons(signals: z.infer<typeof Verdict>['signals'], mailText: string): Reason[] {
+export function verifiedReasons(signals: Verdict['signals'], mailText: string): Reason[] {
   const haystack = norm(mailText);
   const reasons = new Map<SignalKind, Reason>();
   for (const s of signals) {
@@ -95,11 +138,12 @@ export function startJudging(source: Provenance): void {
     judge(source).catch((err: unknown) => {
       // Khóa sai (401) hoặc chưa cấu hình khóa (lỗi của SDK, không phải lỗi mạng): tắt hẳn, khỏi gọi lại mỗi thư.
       const noCredential =
+        err instanceof CredentialError ||
         err instanceof Anthropic.AuthenticationError ||
         (err instanceof Anthropic.AnthropicError && !(err instanceof Anthropic.APIError));
       if (noCredential) {
         disabled = true;
-        console.warn('[judge] chưa có khóa Anthropic hợp lệ, tắt giám khảo ngữ nghĩa');
+        console.warn('[judge] chưa có khóa API hợp lệ cho giám khảo, tắt giám khảo ngữ nghĩa');
       } else {
         console.warn(`[judge] không chấm được ${source.id}:`, (err as Error).message);
       }
