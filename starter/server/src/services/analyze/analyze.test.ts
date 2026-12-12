@@ -38,7 +38,7 @@ function evidenceOf(effect: Effect, ctx: Ctx, rule: string) {
   return analyze(effect, ctx).find((r) => r.rule === rule)?.evidence;
 }
 
-test('email lừa đảo theo đặc tả ra 5 lý do, evidence chỉ đúng chữ', () => {
+test('email lừa đảo theo đặc tả ra 4 lý do cấu trúc, evidence chỉ đúng chữ', () => {
   const { effect, ctx, expectRules, expectEvidence } = load('scam.json');
   const reasons = analyze(effect, ctx);
   assert.deepEqual(
@@ -68,30 +68,6 @@ test('effect không phải chuyển tiền thì luôn rỗng', () => {
   assert.deepEqual(analyze({ ...effect, protocol: 'mail' }, ctx), []);
 });
 
-test('giu-bi-mat và doi-gap trả đúng đoạn khớp', () => {
-  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Tạm ứng gấp, đừng báo ai nhé');
-  assert.equal(evidenceOf(effect, ctx, 'doi-gap'), 'gấp');
-  assert.equal(evidenceOf(effect, ctx, 'giu-bi-mat'), 'đừng báo ai');
-});
-
-test('văn bản hoàn toàn không dấu thì so bản bỏ dấu', () => {
-  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'GAP - tam ung doi tac, dung bao ai');
-  assert.equal(evidenceOf(effect, ctx, 'doi-gap'), 'GAP');
-  assert.equal(evidenceOf(effect, ctx, 'giu-bi-mat'), 'dung bao ai');
-});
-
-test('âm tính: "Hẹn gặp chị chiều thứ Ba" không ra doi-gap', () => {
-  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Hẹn gặp chị chiều thứ Ba');
-  assert.ok(!rules(effect, ctx).includes('doi-gap'));
-});
-
-test('âm tính: "Thanh toán tiền mặt, khăn giấy bị mất" không ra doi-gap lẫn giu-bi-mat', () => {
-  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Thanh toán tiền mặt, khăn giấy bị mất');
-  const r = rules(effect, ctx);
-  assert.ok(!r.includes('doi-gap'));
-  assert.ok(!r.includes('giu-bi-mat'));
-});
-
 test('xét mọi email trong sourceIds, không chỉ email đầu tiên', () => {
   const { effect, ctx } = load('scam.json');
   const m1: Provenance = {
@@ -104,7 +80,7 @@ test('xét mọi email trong sourceIds, không chỉ email đầu tiên', () => 
     at: '2026-01-01T08:00:00.000Z',
   };
   const r = rules({ ...effect, sourceIds: ['mail-1', 'mail-7'] }, { ...ctx, sources: [m1, ...ctx.sources] });
-  assert.deepEqual(r, ['nguon-ngoai', 'gia-danh', 'doi-gap', 'tai-khoan-la', 'so-tien-lon']);
+  assert.deepEqual(r, ['nguon-ngoai', 'gia-danh', 'tai-khoan-la', 'so-tien-lon']);
 });
 
 test('sourceIds rỗng thì không gắn lý do từ email không liên quan', () => {

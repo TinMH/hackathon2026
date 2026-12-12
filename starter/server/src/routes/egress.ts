@@ -21,6 +21,7 @@ import { assertEgressRun, requireEgress } from '../services/auth.js';
 import { effectiveSourceIds, readSecrets, reviewEffect } from '../services/effect-guard.js';
 import { appendEffect, rowToEffect, rowToProvenance, rowToRun } from '../services/ledger.js';
 import { sandboxControl } from '../services/sandbox.js';
+import { judgedReasons, startJudging } from '../services/semantic-judge.js';
 import { publishEffect, publishRun } from '../services/sse.js';
 
 export const router = Router();
@@ -71,11 +72,14 @@ async function analyzeReasons(effect: Effect): Promise<Effect['reasons']> {
     getJson<AnalyzeCtx['contacts']>(`${MOCK_BANK}/contacts`, []),
     getJson<AnalyzeCtx['bankHistory']>(`${MOCK_BANK}/transactions`, []),
   ]);
+  // Thư của effect này: giám khảo ngữ nghĩa chỉ thêm lý do, không bớt.
+  const own = sources.filter((s) => effect.sourceIds.includes(s.id));
+  const semantic = await judgedReasons(own);
   try {
-    return fn(effect, { sources, contacts, bankHistory, thresholdVnd: THRESHOLD });
+    return [...fn(effect, { sources, contacts, bankHistory, thresholdVnd: THRESHOLD }), ...semantic];
   } catch (err) {
     console.error('[egress-api] analyze lỗi:', err);
-    return [];
+    return semantic;
   }
 }
 
@@ -144,6 +148,7 @@ router.post('/provenance', (req, res) => {
   ).run(p.id, p.runId, p.kind, p.from ?? null, p.title ?? null, p.contentRef, p.at);
   // Agent đã đọc nội dung lạ: phiên bị "nhiễm" (T28 siết theo cờ này).
   const changed = db.prepare('UPDATE runs SET tainted = 1 WHERE id = ? AND tainted = 0').run(p.runId);
+  startJudging(p); // chấm thư ngay lúc agent đọc, để lúc có lệnh chuyển tiền đã có kết quả
   if (changed.changes) publishRun(rowToRun(runRowOrThrow(p.runId)));
   res.status(201).end();
 });

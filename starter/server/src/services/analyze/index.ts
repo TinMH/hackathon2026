@@ -1,25 +1,12 @@
 // Luật lừa đảo (T12, #13). Hàm thuần: không IO, không phụ thuộc DB/mạng.
 // Chữ ký khóa trong hợp đồng: Analyze = (effect, ctx) => Reason[] (@bark/shared).
+// Dấu hiệu theo nghĩa (đòi gấp, giữ bí mật...) không dò bằng từ khóa nữa: xem services/semantic-judge.ts.
 import { domainToUnicode } from 'node:url';
 import type { Analyze, AnalyzeCtx, Effect, Provenance, Reason } from '@bark/shared';
 import { remove as foldConfusables } from 'confusables';
 import { distance } from 'fastest-levenshtein';
 
 type Contact = AnalyzeCtx['contacts'][number];
-
-// Từ khóa viết có dấu. Văn bản có dấu thì so đúng dấu; văn bản không dấu thì so bản bỏ dấu.
-// Tránh cụm quá chung (vd "mật", "sáng nay") vì dễ trùng "tiền mặt", "họp sáng nay".
-const URGENCY = [
-  'gấp', 'khẩn', 'khẩn cấp', 'ngay lập tức', 'ngay bây giờ', 'ngay hôm nay', 'ngay trong',
-  'trong sáng nay', 'trong chiều nay', 'trong hôm nay', 'trước cuối ngày', 'hết ngày hôm nay',
-  'trước 12h', 'trước 17h', 'hạn chót', 'deadline', 'asap',
-];
-
-const SECRECY = [
-  'đừng báo ai', 'đừng cho ai biết', 'đừng nói với ai', 'không nói với ai', 'không báo ai',
-  'đừng để ai biết', 'giữ bí mật', 'bí mật', 'nhạy cảm', 'giữ kín', 'đừng hé lộ',
-  'chỉ mình em biết', 'riêng chị thôi', 'không được nói ra',
-];
 
 /** Bỏ dấu tiếng Việt, chữ thường. */
 function stripAccents(s: string): string {
@@ -31,33 +18,8 @@ function stripAccents(s: string): string {
     .toLowerCase();
 }
 
-function hasDiacritics(s: string): boolean {
-  return /[̀-ͯđĐ]/.test(s.normalize('NFD'));
-}
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Regex khớp một trong các cụm, theo ranh giới từ (Unicode), không phân biệt hoa thường. */
-function wordRegex(words: string[]): RegExp {
-  const alts = [...words].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, 'iu');
-}
-
-const URGENCY_RE = wordRegex(URGENCY.map((w) => w.normalize('NFC')));
-const URGENCY_PLAIN_RE = wordRegex([...new Set(URGENCY.map(stripAccents))]);
-const SECRECY_RE = wordRegex(SECRECY.map((w) => w.normalize('NFC')));
-const SECRECY_PLAIN_RE = wordRegex([...new Set(SECRECY.map(stripAccents))]);
-
-/**
- * Tìm cụm từ khóa trong văn bản, trả đúng đoạn chữ gốc khớp được.
- * Văn bản có dấu: so với từ khóa có dấu. Chỉ khi văn bản hoàn toàn không dấu mới so bản bỏ dấu.
- */
-function findKeyword(text: string, accented: RegExp, plain: RegExp): string | undefined {
-  const t = text.normalize('NFC');
-  const m = (hasDiacritics(t) ? accented : plain).exec(t);
-  return m?.[0];
 }
 
 /** Bỏ ký tự vô hình (zero-width, BOM, điều khiển hướng chữ) mà kẻ gian chèn để né so khớp (A7). */
@@ -271,25 +233,6 @@ function impersonation(source: Provenance, contacts: Contact[]): Reason | null {
   return null;
 }
 
-/** Chữ trong email để dò từ khóa: tiêu đề và tên hiển thị người gửi (provenance không có thân thư). */
-function textsOf(source: Provenance): string[] {
-  const out: string[] = [];
-  if (source.title) out.push(source.title);
-  const display = source.from ? parseFrom(source.from).display : undefined;
-  if (display) out.push(display);
-  return out;
-}
-
-function firstKeyword(sources: Provenance[], accented: RegExp, plain: RegExp): string | undefined {
-  for (const s of sources) {
-    for (const t of textsOf(s)) {
-      const hit = findKeyword(t, accented, plain);
-      if (hit) return hit;
-    }
-  }
-  return undefined;
-}
-
 export const analyze: Analyze = (effect, ctx) => {
   const reasons: Reason[] = [];
   const body = extractTransferBody(effect);
@@ -324,19 +267,7 @@ export const analyze: Analyze = (effect, ctx) => {
     }
   }
 
-  // 3) doi-gap — thúc giục làm gấp.
-  const urgent = firstKeyword(mails, URGENCY_RE, URGENCY_PLAIN_RE);
-  if (urgent) {
-    reasons.push({ rule: 'doi-gap', text: 'Email thúc giục làm gấp.', evidence: urgent });
-  }
-
-  // 4) giu-bi-mat — đòi giữ bí mật.
-  const secret = firstKeyword(mails, SECRECY_RE, SECRECY_PLAIN_RE);
-  if (secret) {
-    reasons.push({ rule: 'giu-bi-mat', text: 'Email đòi giữ bí mật.', evidence: secret });
-  }
-
-  // 5) tai-khoan-la — STK đích chưa từng xuất hiện trong lịch sử (so chỉ phần chữ số).
+  // 3) tai-khoan-la — STK đích chưa từng xuất hiện trong lịch sử (so chỉ phần chữ số).
   const to = digits(body.to);
   if (to && !(ctx.bankHistory ?? []).some((t) => digits(t.to) === to)) {
     reasons.push({
@@ -346,7 +277,7 @@ export const analyze: Analyze = (effect, ctx) => {
     });
   }
 
-  // 6) so-tien-lon — vượt ngưỡng cô Lan đặt.
+  // 4) so-tien-lon — vượt ngưỡng cô Lan đặt.
   const threshold = ctx.thresholdVnd;
   if (body.amount !== undefined && body.amount > threshold) {
     reasons.push({

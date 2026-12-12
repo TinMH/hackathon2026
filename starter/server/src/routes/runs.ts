@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { CreateRunBody, PatchRunBody, PORTS, type MailMessage } from '@bark/shared';
+import { CreateRunBody, PatchRunBody, type MailMessage } from '@bark/shared';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
+import { fetchMail, isMailRef } from '../services/mail-source.js';
 import { rowToEffect, rowToProvenance, rowToRun, verifyRunLedger } from '../services/ledger.js';
 import { sandboxControl as sandbox } from '../services/sandbox.js';
 
@@ -86,21 +87,12 @@ router.get('/:id/sources/:sid', requireToken('ui'), async (req, res) => {
   if (!row) throw new HttpError(404, `Không tìm thấy nguồn ${sid}`);
 
   const prov = rowToProvenance(row);
-  if (prov.contentRef.startsWith('mock-mail:')) {
-    // Dựng URL rồi kiểm lại đích: contentRef kiểu "mock-mail:@host/..." không được đưa Control đi nơi khác (A1).
-    const origin = `http://127.0.0.1:${PORTS.mockMail}`;
-    const target = new URL(prov.contentRef.slice('mock-mail:'.length), origin);
-    if (target.origin !== origin || !/^\/messages\/[^/]+$/.test(target.pathname)) {
-      throw new HttpError(400, `Nguồn ${sid} có địa chỉ không hợp lệ`);
-    }
+  if (isMailRef(prov.contentRef)) {
     let data: MailMessage;
     try {
-      const upstream = await fetch(target, {
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
-      data = (await upstream.json()) as MailMessage;
+      data = await fetchMail(prov.contentRef);
     } catch (err) {
+      if (err instanceof HttpError) throw err;
       // Không bịa email của kịch bản nào: báo rõ mock-mail không khả dụng để người dùng biết đường sửa.
       throw new HttpError(
         503,
