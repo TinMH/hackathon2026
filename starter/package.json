@@ -26,7 +26,9 @@
     "start": "npm start -w server",
     "seed": "npm run seed -w server",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "check": "npm run typecheck && npm run build"
+    "check": "npm run typecheck && npm run build",
+    "lab": "node gateway-lab/server.mjs",
+    "lab:image": "docker build -f gateway-lab/agent.Dockerfile -t bark/agent-lab:1 gateway-lab"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",

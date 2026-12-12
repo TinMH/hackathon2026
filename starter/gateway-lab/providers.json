@@ -1,0 +1,10 @@
+[
+ {
+  "id": "zenmux",
+  "name": "ZenMux",
+  "baseURL": "https://zenmux.ai/api/v1",
+  "host": "zenmux.ai",
+  "keyName": "ZENMUX_API_KEY",
+  "models": ["meta/muse-ember-1.1", "dots-studio/dots3-note-prev"]
+ }
+]
