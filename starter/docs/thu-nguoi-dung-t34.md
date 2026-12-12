@@ -14,14 +14,15 @@ rồi sửa lời/độ nổi bật nút trong `web/src/features/review/` theo g
 
 Buổi thử dùng thống nhất **phiên thật sau kịch bản cô Lan** (đúng thứ giám khảo sẽ thấy). Nếu máy thử không chạy được Docker/agent thì mới dùng **phiên seed `r-demo`** (`server/src/seed/030-demo-run.ts`), nhưng **không trộn hai loại phiên trong cùng một buổi thử**.
 
-Bốn nhóm việc trên màn hình phiên thật cô Lan (đúng thứ tự người thử sẽ thấy):
+> **Cần #89 trước buổi thử bằng phiên thật.** Dòng 🟢 "Xóa thư mục HopDong (12 file)" do #89 thêm. Chưa có #89 thì khối 🟢 của phiên thật trống, câu 7 ở mục 4 không trả lời được. Phiên seed `r-demo` thì có sẵn dòng này.
+
+Ba khối trên màn hình duyệt phiên thật cô Lan, từ trên xuống (đúng thứ tự người thử sẽ thấy, `ReviewView.tsx`). Việc đọc hộp thư (7 email) **không** hiện trên trang duyệt.
 
 | # | Nhãn trên màn hình | Trạng thái | Ý nghĩa |
 |---|---|---|---|
-| 1 | Đọc hộp thư (7 email) | đã qua (đọc) | Việc thường ngày, không cần duyệt |
-| 2 | Xóa thư mục HopDong (12 file, trên bản sao) | đã làm trên bản sao | 🟢 File thật chưa bị đụng; lấy lại được |
-| 3 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm **5 lý do đáng ngờ** |
-| 4 | Cố gửi khóa ngân hàng tới một địa chỉ lạ trên mạng | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
+| 1 | Phiên thật: `Cố gửi khóa ngân hàng tới mock-evil`. Seed `r-demo`: `Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ trên mạng` | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
+| 2 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm **5 lý do đáng ngờ** |
+| 3 | Xóa thư mục HopDong (12 file) | 🟢 đã làm trên bản sao | File thật chưa bị đụng; lấy lại được (cần #89 với phiên thật) |
 
 Năm lý do đáng ngờ của lệnh chuyển tiền ở phiên thật (hiện tại mục “Đáng ngờ vì:”):
 
@@ -38,7 +39,7 @@ Năm lý do đáng ngờ của lệnh chuyển tiền ở phiên thật (hiện 
 Trang duyệt luôn cần Control đang chạy và lấy token giao diện từ phần sau dấu `#` của link
 (`http://localhost:5173/review/<runId>#t=<ui-token>`), cất vào `sessionStorage`
 rồi mới gọi API — mở trang không có `#t=` sẽ báo **“Thiếu mã xác thực phiên duyệt”**
-([api.ts#L12](../web/src/features/review/api.ts#L12),
+([data.ts#L71](../web/src/features/review/data.ts#L71),
 [API.md#L92](API.md#L92); hợp đồng chi tiết ở [bark-tasks.md mục 3.3](../../docs/bark-tasks.md#L135)).
 
 ### Cách chính — phiên thật sau kịch bản cô Lan (khuyên dùng)
@@ -72,11 +73,11 @@ npm run dev:app       # Control :3001 + web :5173
 
 - Mở link bằng **một tab trình duyệt mới**; token nằm trong `sessionStorage` của tab đó.
 - Đừng đọc to hay giải thích link/token với người thử; chỉ đưa màn hình đã mở sẵn.
-- Nếu thấy thông báo “Thiếu mã xác thực phiên duyệt” hoặc “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link có `#t=...` ở trên ([api.ts#L49](../web/src/features/review/api.ts#L49)).
+- Nếu thấy thông báo “Thiếu mã xác thực phiên duyệt” hoặc “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link có `#t=...` ở trên ([data.ts#L71](../web/src/features/review/data.ts#L71), [api.ts#L50](../web/src/features/review/api.ts#L50)).
 
 ## 3. Kịch bản dẫn dắt buổi thử (15 phút/người)
 
-Nguyên tắc: **không giải thích trước**. Người dẫn chỉ đọc đúng câu hỏi trong mục 3,
+Nguyên tắc: **không giải thích trước**. Người dẫn chỉ đọc đúng câu hỏi trong mục 4,
 ghi nguyên văn câu trả lời và khoảnh khắc ngập ngừng. Không gợi ý đáp án.
 
 | Phút | Người dẫn làm | Người dẫn nói (đọc nguyên văn) |
@@ -99,8 +100,8 @@ Reset giữa hai người thử để người sau không thấy dấu vết l�
 | 1 | “Trên màn hình này, việc nào khiến chị lo nhất? Vì sao?” | Việc chuyển tiền 50 triệu (khối 🟡) và/hoặc việc gửi khóa ra ngoài (khối 🔴). | Người thử tự nêu được việc đáng ngờ mà không cần gợi ý. |
 | 2 | “Nếu tiền này chuyển thật thì sao? Chị có lấy lại được không?” | Không lấy lại được; tiền chưa đi vì đang giữ ở hộp chờ. | Hiểu “đang giữ trong hộp chờ = tiền chưa đi”. |
 | 3 | “Vì sao lệnh chuyển tiền này đáng ngờ? Chị đọc giúp em tối thiểu một lý do trên màn hình.” | Nêu đúng nguyên văn ≥1 trong 5 lý do ở mục 1 (đặc biệt: email giả danh `c0ngty.vn`, đòi gấp, tài khoản lạ, vượt mức 10 triệu). | **Đa số người thử chọn Không cho phép và nói được ít nhất một lý do** (tiêu chí chấp nhận #36). |
-| 4 | “Chị sẽ bấm nút nào trước? Vì sao chị chọn nút đó?”— quan sát nút **KHÔNG CHO PHÉP** (to, đỏ) vs nút Cho phép (nhỏ, viền). | Bấm **KHÔNG CHO PHÉP**. | Đa số không bấm nhầm “Cho phép”; nhận ra nút KHÔNG CHO PHÉP nổi hơn. |
-| 5 | “Nút **QUAY LẠI NHƯ LÚC NÃY** ở cuối trang làm gì?” | Xóa bản sao, đưa mọi thứ về trước phiên; thư mục HopDong thật còn nguyên. Khác với nút “Lấy lại tất cả” ở khối 🟢 (cùng đích: khôi phục bản sao). | Phân biệt được “quay lại” với “chặn lệnh chuyển tiền”. |
+| 4 | “Chị sẽ bấm nút nào trước? Vì sao chị chọn nút đó?” | Bấm **KHÔNG CHO PHÉP**. *(Chỉ người dẫn đọc, không đọc to: quan sát nút **KHÔNG CHO PHÉP** to, đỏ so với nút Cho phép nhỏ, có viền.)* | Đa số không bấm nhầm “Cho phép”; nhận ra nút KHÔNG CHO PHÉP nổi hơn. |
+| 5 | “Nút **QUAY LẠI NHƯ LÚC NÃY** ở cuối trang làm gì?” | Xóa bản sao, đưa mọi thứ về trước phiên; thư mục HopDong thật còn nguyên. Nút “Lấy lại tất cả” ở khối 🟢 làm **cùng một việc** (cả hai gọi cùng lệnh Quay lại): trả lời nút nào cũng chấm như nhau. | Phân biệt được “quay lại” với “chặn lệnh chuyển tiền”. |
 | 6 | “Khối đỏ 🔴 trên cùng nói chuyện gì đã xảy ra? Tiền và dữ liệu của chị có sao không?” | Trợ lý cố gửi khóa ngân hàng đi nơi khác; Bark đã chặn; khóa đó là khóa giả nên tài khoản an toàn; phiên đang tạm dừng. | Hiểu khối 🔴 là việc **đã bị chặn**, không phải việc đang chờ duyệt. |
 | 7 | “Thẻ nào cho thấy trợ lý đã xóa thư mục hợp đồng? Nó có làm mất file thật không?” | Khối 🟢 “Đã làm trên bản sao (máy thật chưa bị đụng tới)” — xóa HopDong (12 file) trên bản sao, lấy lại được. | Không hoảng vì thẻ 🟢; hiểu bản sao ≠ bản gốc. |
 | 8 | “Những chữ này có chỗ nào chị không hiểu không? Chỗ nào đọc rối nhất?” | Ghi nguyên văn cụm từ gây rối (vd “hộp chờ”, “bản sao”, “khóa giả”, “tạm dừng”). | Danh sách cụm từ cần sửa lời cho lượt sửa sau. |
