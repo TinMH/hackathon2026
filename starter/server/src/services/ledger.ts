@@ -110,6 +110,9 @@ export function rowToEffect(row: Record<string, unknown>): Effect {
     protocol: r.protocol as Protocol,
     layer: r.layer,
     ...(request !== undefined ? { request } : {}),
+    ...(r.sent_at && r.sent_ok != null && r.sent_status != null
+      ? { delivery: { ok: r.sent_ok === 1, httpStatus: r.sent_status, completedAt: r.sent_at } }
+      : {}),
     ...(r.body_hash ? { bodyHash: r.body_hash } : {}),
     ...(answeredAgent !== undefined ? { answeredAgent } : {}),
     reasons: parseJson<Reason[]>(r.reasons, []),

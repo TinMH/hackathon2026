@@ -3,6 +3,14 @@ import type { Effect, Run } from '@bark/shared';
 /** Replace an effect by `id` or append it, keeping list sorted by `seq` ascending. */
 export function upsertEffect(list: Effect[], incoming: Effect): Effect[] {
   const idx = list.findIndex((ef) => ef.id === incoming.id);
+  const current = list[idx];
+  if (current && (
+    (incoming.status === 'held' && current.status !== 'held') ||
+    (incoming.status === 'approved' && current.status === 'sent') ||
+    (current.delivery && !incoming.delivery)
+  )) {
+    return list;
+  }
   const next = idx >= 0 ? list.map((ef, i) => (i === idx ? incoming : ef)) : [...list, incoming];
   return next.sort((a, b) => a.seq - b.seq);
 }

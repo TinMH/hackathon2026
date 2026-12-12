@@ -1,5 +1,5 @@
-// Khung chung (header + nav). HOT FILE: chỉ owner FE sửa; thêm link nav bằng 1 dòng trong NAV.
 import { NavLink, Outlet } from 'react-router';
+import { ShieldCheck } from 'lucide-react';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
 
@@ -11,10 +11,16 @@ const NAV = [
 export function AppShell() {
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-          <span className="font-semibold tracking-tight">Bark</span>
-          <nav className="flex gap-1">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2">
+        Đến nội dung chính
+      </a>
+      <header className="sticky top-0 z-40 border-b bg-card">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-6 sm:px-6">
+          <NavLink to="/" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md text-xl font-bold tracking-tight text-primary">
+            <ShieldCheck className="size-5" aria-hidden="true" />
+            bark
+          </NavLink>
+          <nav aria-label="Điều hướng chính" className="flex flex-wrap gap-1">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
@@ -22,8 +28,8 @@ export function AppShell() {
                 end
                 className={({ isActive }) =>
                   cn(
-                    'rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground',
-                    isActive && 'bg-muted text-foreground',
+                    'inline-flex min-h-11 items-center rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground sm:px-3',
+                    isActive && 'bg-accent font-medium text-foreground',
                   )
                 }
               >
@@ -33,7 +39,7 @@ export function AppShell() {
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
         <Outlet />
       </main>
       <Toaster richColors position="top-right" />

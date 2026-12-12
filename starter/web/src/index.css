@@ -122,3 +122,81 @@
     @apply bg-background text-foreground;
     }
 }
+
+/* Bark's paper-and-ink palette, shared by the landing page and review console. */
+:root {
+  --radius: 0.75rem;
+  --background: #f3efe7;
+  --foreground: #1c1b19;
+  --card: #faf7f2;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #a8441c;
+  --primary-foreground: #fff;
+  --secondary: #ebe3d6;
+  --secondary-foreground: var(--foreground);
+  --muted: #eee8dd;
+  --muted-foreground: #6f695e;
+  --accent: #eee3d6;
+  --accent-foreground: var(--foreground);
+  --destructive: #a02d29;
+  --border: #dbd4c7;
+  --input: #a79e90;
+  --ring: var(--primary);
+  --bark-safe: #236443;
+  --bark-grid: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.dark {
+  --background: #191714;
+  --foreground: #f4eee4;
+  --card: #231f1b;
+  --primary: #f59e74;
+  --primary-foreground: #291409;
+  --secondary: #3a3027;
+  --muted: #302923;
+  --muted-foreground: #c6baaa;
+  --accent: #3a3027;
+  --destructive: #db6459;
+  --border: #51463b;
+  --input: #8e7e70;
+  --bark-safe: #86d4a7;
+}
+
+@theme inline {
+  --color-bark-safe: var(--bark-safe);
+}
+
+.bark-blueprint {
+  background-color: var(--muted);
+  background-image:
+    linear-gradient(to right, var(--bark-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--bark-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@layer base {
+  body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.55;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 23%, var(--background));
+    color: var(--foreground);
+  }
+  html {
+    scroll-padding-top: 5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

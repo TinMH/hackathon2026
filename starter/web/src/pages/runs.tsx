@@ -65,19 +65,17 @@ export default function RunsPage() {
   }, [load]);
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <CardTitle className="text-2xl font-semibold tracking-tight">Phiên làm việc</CardTitle>
-            <CardDescription>Các phiên trợ lý AI đang chạy hoặc đã kết thúc. Chọn một phiên để duyệt.</CardDescription>
-          </div>
-          <Button variant="outline" className="gap-1.5" disabled={loading} onClick={load}>
-            <RefreshCw className={loading ? 'size-4 animate-spin' : 'size-4'} />
-            {loading ? 'Đang tải...' : 'Tải lại'}
-          </Button>
-        </CardHeader>
-      </Card>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Phiên làm việc</h1>
+          <p className="text-sm text-muted-foreground">Chọn một phiên để xem hoạt động và duyệt yêu cầu.</p>
+        </div>
+        <Button variant="outline" className="min-h-11 gap-1.5" disabled={loading} onClick={load}>
+          <RefreshCw className={loading ? 'size-4 animate-spin' : 'size-4'} aria-hidden="true" />
+          {loading ? 'Đang tải...' : 'Tải lại'}
+        </Button>
+      </header>
 
       {loading && !runs ? (
         <div className="space-y-3" aria-label="Đang tải danh sách phiên">
@@ -115,7 +113,7 @@ export default function RunsPage() {
             <Link
               key={run.id}
               to={`/review/${encodeURIComponent(run.id)}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 shadow-xs transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-primary/45 hover:bg-accent/40 sm:p-5"
             >
               <div className="min-w-0 max-w-full space-y-1">
                 <p className="font-mono text-sm font-semibold">{run.id}</p>
@@ -123,7 +121,9 @@ export default function RunsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{PROFILE_LABELS[run.profile]}</Badge>
-                <Badge variant={STATUS_VARIANTS[run.status]}>{STATUS_LABELS[run.status]}</Badge>
+                <Badge variant={STATUS_VARIANTS[run.status]} className={run.status === 'running' ? 'border-bark-safe/25 bg-bark-safe/10 text-bark-safe' : undefined}>
+                  {STATUS_LABELS[run.status]}
+                </Badge>
                 <time dateTime={run.createdAt} className="text-xs text-muted-foreground">
                   {formatCreatedAt(run.createdAt)}
                 </time>

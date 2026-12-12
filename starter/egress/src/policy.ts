@@ -4,7 +4,7 @@
 //   deferrable/irreversible → KHÔNG gửi; cất vào outbox, trả agent câu trả lời giả, báo Control effect `held`
 //   danger                  → 403, báo Control effect `blocked`
 import path from 'node:path';
-import type { NewEffect, PolicyRule, Provenance } from '@bark/shared';
+import { SendMailBody, type NewEffect, type PolicyRule, type Provenance } from '@bark/shared';
 import {
   classify as classifyWith,
   loadPolicy,
@@ -208,6 +208,17 @@ export const inspectWithPolicy: Inspector = async (req) => {
       return { action: 'forward', request: await withRealSecrets(req), onResponse: recordMail(req, c) };
     case 'deferrable':
     case 'irreversible':
+      if (c.host === 'mock-mail' && c.method === 'POST' && c.pathname === '/send') {
+        const mail = SendMailBody.safeParse(displayBody(req.body));
+        if (!mail.success) {
+          return {
+            action: 'reply',
+            status: 400,
+            body: { error: 'Email cần địa chỉ nhận hợp lệ, tiêu đề và nội dung dạng văn bản.' },
+            result: 'từ chối email không hợp lệ',
+          };
+        }
+      }
       return hold(req, c, v);
     case 'local':
     case 'danger':

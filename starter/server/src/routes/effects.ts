@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
 import { recordDecision, rowToEffect, rowToRun } from '../services/ledger.js';
+import { publishEffect } from '../services/sse.js';
 
 export const router = Router();
 
@@ -46,7 +47,9 @@ function decideEffect(id: string, action: 'approved' | 'denied'): ReturnType<typ
     throw err;
   }
 
-  return rowToEffect(getEffectRowOrThrow(id));
+  const updated = rowToEffect(getEffectRowOrThrow(id));
+  publishEffect(updated);
+  return updated;
 }
 
 // POST /api/effects/:id/approve (ui token)

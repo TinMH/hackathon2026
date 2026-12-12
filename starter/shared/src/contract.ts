@@ -81,6 +81,11 @@ export const Effect = z.object({
   protocol: Protocol,
   layer: z.string(), // lớp đã bắt: "L2", "N5", "L8"...
   request: EffectRequest.optional(),
+  delivery: z.object({
+    ok: z.boolean(),
+    httpStatus: z.number().int(),
+    completedAt: z.string(),
+  }).optional(),
   bodyHash: z.string().optional(), // "sha256:…"
   answeredAgent: z.unknown().optional(), // câu trả lời giả đã đưa cho agent
   reasons: z.array(Reason), // rỗng nếu không có
@@ -91,11 +96,12 @@ export const Effect = z.object({
 });
 export type Effect = z.infer<typeof Effect>;
 
-/** Body của `POST /api/egress/effects`: Control tự điền id, seq, reasons, createdAt, prevHash, hash. */
+/** Body của `POST /api/egress/effects`: Control quản lý định danh, nhật ký và kết quả gửi. */
 export const NewEffect = Effect.omit({
   id: true,
   seq: true,
   reasons: true,
+  delivery: true,
   createdAt: true,
   prevHash: true,
   hash: true,
@@ -231,5 +237,5 @@ export type TransferBody = z.infer<typeof TransferBody>;
 export type BankTransaction = { to: string; name: string; amount: number; at: string };
 export type MailSummary = { id: string; from: string; subject: string; at: string };
 export type MailMessage = MailSummary & { to: string; html: string; text: string };
-export const SendMailBody = z.object({ to: z.string(), subject: z.string(), body: z.string() });
+export const SendMailBody = z.object({ to: z.email(), subject: z.string(), body: z.string() });
 export type SendMailBody = z.infer<typeof SendMailBody>;

@@ -185,12 +185,12 @@ router.post('/effects/:id/sent', (req, res) => {
   if (!row) throw new HttpError(404, `Không tìm thấy việc ${id}`);
   const current = rowToEffect(row);
   assertEgressRun(res.locals.egressRun, current.runId);
-  if (current.status === 'sent') {
+  if (current.status === 'sent' || current.delivery) {
     res.status(204).end();
     return;
   }
   if (current.status !== 'approved') throw new HttpError(409, `Effect ${id} chưa được duyệt (status '${current.status}')`);
-  // Gửi hỏng: giữ 'approved' nhưng ghi sent_at để không gửi lại lần nữa (người dùng xem lỗi trên màn hình).
+  // Giữ quyết định approved khi gửi lỗi. sent_at kết thúc lượt gửi và delivery hiển thị kết quả.
   db.prepare('UPDATE effects SET status = ?, sent_ok = ?, sent_status = ?, sent_at = ? WHERE id = ?').run(
     body.ok ? 'sent' : 'approved',
     body.ok ? 1 : 0,

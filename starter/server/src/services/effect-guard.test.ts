@@ -18,6 +18,19 @@ const base: NewEffect = {
 };
 const transfer = { method: 'POST', url: 'http://mock-bank/transfer', headers: {}, body: { to: '1', amount: 1 } };
 
+test('Control kiểm tra dữ liệu mail trước khi giữ yêu cầu', () => {
+  const mail = { method: 'POST', url: 'http://mock-mail/send', headers: {} };
+  for (const body of [
+    { to: '', subject: 'Báo cáo', body: 'Nội dung' },
+    { to: 'sai-dia-chi', subject: 'Báo cáo', body: 'Nội dung' },
+    { to: 'reviewer@example.test', subject: 'Báo cáo' },
+  ]) {
+    assert.throws(() => reviewEffect({ ...base, request: { ...mail, body } }, run), /Email cần địa chỉ nhận hợp lệ/);
+  }
+  const body = { to: 'reviewer@example.test', subject: '', body: '' };
+  assert.equal(reviewEffect({ ...base, request: { ...mail, body } }, run).status, 'held');
+});
+
 test('khai read cho lệnh chuyển tiền → Control nâng lên irreversible/held', () => {
   const r = reviewEffect({ ...base, request: transfer }, run);
   assert.equal(r.cls, 'irreversible');

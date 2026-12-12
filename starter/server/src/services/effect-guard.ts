@@ -13,6 +13,7 @@ import {
   type Reason,
   type Run,
   type SecretEntry,
+  SendMailBody,
   SecretsFile,
 } from '@bark/shared';
 import { scanLeaks } from '@bark/shared/leaks';
@@ -70,6 +71,12 @@ export function reviewEffect(input: NewEffect, run: Run): Review {
 
   const computed: EffectClass = leaks.length ? 'danger' : verdict.cls;
   const cls = stricterClass(input.class, computed);
+  if (cls !== 'danger' && host === 'mock-mail' && req.method.toUpperCase() === 'POST' && pathname === '/send') {
+    const mail = SendMailBody.safeParse(req.body);
+    if (!mail.success) {
+      throw new HttpError(400, 'Email cần địa chỉ nhận hợp lệ, tiêu đề và nội dung dạng văn bản.');
+    }
+  }
   const minStatus = statusFor(cls);
   const status = (STATUS_RANK[minStatus] ?? 0) >= declared ? minStatus : input.status;
 

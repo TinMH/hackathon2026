@@ -68,6 +68,7 @@ export function ReviewView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailData, setMailData] = useState<MailMessage | null>(null);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const [confirmApproveEffect, setConfirmApproveEffect] = useState<Effect | null>(null);
 
   if (loading) {
@@ -100,7 +101,7 @@ export function ReviewView({
     );
   }
 
-  if (!run || effects.length === 0) {
+  if (!run) {
     return (
       <Card>
         <CardHeader>
@@ -120,6 +121,7 @@ export function ReviewView({
 
   const dangerEffects = effects.filter((e) => e.class === 'danger' || e.status === 'blocked');
   const heldEffects = effects.filter((e) => e.status === 'held');
+  const sentCount = effects.filter((e) => e.status === 'sent').length;
   const resolvedOutbox = effects.filter(
     (e) =>
       (e.class === 'irreversible' || e.class === 'deferrable') &&
@@ -169,29 +171,27 @@ export function ReviewView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-5xl space-y-5 sm:space-y-6">
       {/* Header tổng quan phiên */}
       <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <CardHeader className="gap-4 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-2xl font-semibold tracking-tight">
-                Duyệt phiên {run.id}
-              </CardTitle>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Duyệt phiên</h1>
               <Badge variant="secondary">{PROFILE_LABELS[run.profile]}</Badge>
               <Badge variant={run.status === 'paused' ? 'secondary' : 'outline'}>
                 {STATUS_LABELS[run.status]}
               </Badge>
             </div>
-            <CardDescription className="flex min-w-0 items-center gap-1">
-              <span className="shrink-0">Thư mục làm việc:</span>
-              <span className="min-w-0 truncate font-mono text-foreground" title={run.workspace}>
+            <CardDescription className="min-w-0 leading-relaxed">
+              <span className="mr-2 font-mono text-foreground [overflow-wrap:anywhere]">{run.id}</span>
+              <span className="font-mono [overflow-wrap:anywhere]" title={run.workspace}>
                 {run.workspace}
               </span>
             </CardDescription>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 lg:max-w-[19rem] lg:justify-end">
             {run.selftest && (
               <Badge variant="outline" className="gap-1">
                 <ShieldCheck className="size-3.5 text-primary" />
@@ -201,7 +201,7 @@ export function ReviewView({
             <Badge variant={run.ledgerOk ? 'outline' : 'destructive'} className="gap-1">
               {run.ledgerOk ? (
                 <>
-                  <CheckCircle2 className="size-3.5 text-primary" />
+                  <CheckCircle2 className="size-3.5 text-bark-safe" />
                   Nhật ký hoạt động còn nguyên vẹn
                 </>
               ) : (
@@ -213,6 +213,20 @@ export function ReviewView({
             </Badge>
           </div>
         </CardHeader>
+        <nav aria-label="Nội dung phiên" className="flex flex-wrap gap-2 border-t px-4 pt-3 sm:px-6">
+          <a href="#review-outbox" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-medium hover:text-primary">
+            {isRolledBack ? 'Lịch sử yêu cầu' : 'Hộp chờ duyệt'}
+            {!isRolledBack && <span className="font-mono tabular-nums">{heldEffects.length}</span>}
+          </a>
+          {dangerEffects.length > 0 && (
+            <a href="#review-blocked" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-accent">
+              Đã chặn <span className="font-mono tabular-nums">{dangerEffects.length}</span>
+            </a>
+          )}
+          <a href="#review-files" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-accent">
+            Bản sao <span className="font-mono tabular-nums">{localEffects.length}</span>
+          </a>
+        </nav>
       </Card>
 
       {/* Dải thông báo khi phiên đang tạm dừng */}
@@ -228,14 +242,14 @@ export function ReviewView({
 
       {/* Khối 🔴: Việc nguy hiểm đã chặn */}
       {dangerEffects.length > 0 && (
-        <Card className="border-destructive/50 bg-destructive/5">
+        <Card id="review-blocked" className="border-destructive/30 bg-destructive/5">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg text-destructive">
               <ShieldAlert className="size-5 shrink-0" />
               Bark đã chặn {dangerEffects.length} việc nguy hiểm
             </CardTitle>
             <CardDescription className="text-foreground/80">
-              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của {pronoun.lower} hoàn toàn an toàn.
+              Bark đã chặn các yêu cầu bên dưới theo chính sách của phiên.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -245,7 +259,7 @@ export function ReviewView({
                 className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-background p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="space-y-1">
-                  <p className="font-medium text-destructive">{effect.label}</p>
+                  <p className="font-medium text-destructive [overflow-wrap:anywhere]">{effect.label}</p>
                   <p className="text-sm text-muted-foreground">
                     <InlineCodeText text={effect.summary} />
                   </p>
@@ -260,14 +274,16 @@ export function ReviewView({
       )}
 
       {/* Khối 🟡: Chờ người dùng duyệt */}
-      <Card className="border-primary/40">
+      <Card id="review-outbox" className="border-primary/35">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <AlertTriangle className="size-5 shrink-0 text-primary" />
-            Đang chờ {pronoun.lower} duyệt ({heldEffects.length})
+            {isRolledBack ? 'Lịch sử yêu cầu gửi ra ngoài' : `Hộp chờ duyệt (${heldEffects.length})`}
           </CardTitle>
           <CardDescription>
-            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.
+            {isRolledBack
+              ? 'Phiên đã quay lại. Các yêu cầu chưa được thực hiện sẽ dừng cùng phiên.'
+              : 'Yêu cầu đang chờ chưa được gửi. Xem lý do và nguồn trước khi quyết định.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -276,32 +292,32 @@ export function ReviewView({
           )}
 
           {heldEffects.map((effect) => (
-            <div key={effect.id} className="space-y-4 rounded-xl border bg-card p-4 shadow-xs">
+            <div key={effect.id} className="min-w-0 space-y-4 rounded-xl border bg-background/55 p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
-                  <p className="text-lg font-bold tracking-tight">
+                  <p className="text-lg leading-snug font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">
                     <InlineCodeText text={effect.summary} />
                   </p>
                   <p className="text-xs text-muted-foreground">Việc: {effect.label}</p>
                 </div>
-                <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
+                <Badge variant="secondary">{isRolledBack ? 'Đã dừng cùng phiên' : 'Chưa gửi'}</Badge>
               </div>
 
-              {effect.class === 'irreversible' && (
+              {!isRolledBack && effect.protocol === 'bank' && effect.class === 'irreversible' && (
                 <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
-                  Nếu cho phép, tiền sẽ chuyển thật và không lấy lại được.
+                  Nếu giao dịch được gửi đi, thao tác Quay lại sẽ không thu hồi khoản chuyển.
                 </p>
               )}
 
               {effect.reasons.length > 0 && (
-                <div className="space-y-2 rounded-lg bg-muted/60 p-3.5">
+                <div className="space-y-2 rounded-lg border bg-card p-3.5">
                   <p className="text-sm font-semibold">Đáng ngờ vì:</p>
-                  <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground/90">
+                  <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-foreground">
                     {effect.reasons.map((reason) => (
                       <li key={reason.rule}>
                         <span>{reason.text}</span>
                         {reason.evidence && (
-                          <span className="ml-1.5 inline-block rounded bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                          <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                             “{reason.evidence}”
                           </span>
                         )}
@@ -312,33 +328,38 @@ export function ReviewView({
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button
-                  size="lg"
-                  variant="destructive"
-                  disabled={busyId !== null}
-                  onClick={() => runBusy(effect.id, () => onDeny(effect.id))}
-                >
-                  KHÔNG CHO PHÉP
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busyId !== null}
-                  onClick={() => {
-                    if (effect.class === 'irreversible' || effect.reasons.length > 0) {
-                      setConfirmApproveEffect(effect);
-                    } else {
-                      void runBusy(effect.id, () => onApprove(effect.id));
-                    }
-                  }}
-                >
-                  Cho phép
-                </Button>
+                {!isRolledBack && (
+                  <>
+                    <Button
+                      className="min-h-11"
+                      size="lg"
+                      variant="destructive"
+                      disabled={busyId !== null}
+                      onClick={() => runBusy(effect.id, () => onDeny(effect.id))}
+                    >
+                      Từ chối yêu cầu
+                    </Button>
+                    <Button
+                      className="min-h-11"
+                      variant="outline"
+                      disabled={busyId !== null}
+                      onClick={() => {
+                        if (effect.class === 'irreversible' || effect.reasons.length > 0) {
+                          setConfirmApproveEffect(effect);
+                        } else {
+                          void runBusy(effect.id, () => onApprove(effect.id));
+                        }
+                      }}
+                    >
+                      Cho phép gửi
+                    </Button>
+                  </>
+                )}
                 {effect.sourceIds.length > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="gap-1.5"
+                    className="min-h-11 gap-1.5"
                     disabled={busyId !== null}
                     onClick={() => handleOpenSource(effect.sourceIds[0])}
                   >
@@ -356,22 +377,26 @@ export function ReviewView({
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3.5"
             >
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">
+                <p className="text-sm font-medium [overflow-wrap:anywhere]">
                   <InlineCodeText text={effect.summary} />
                 </p>
                 <p className="text-xs text-muted-foreground">{effect.label}</p>
               </div>
-              <Badge variant="outline" className="gap-1">
-                <CheckCircle2 className="size-3.5 text-primary" />
+              <Badge variant={effect.delivery?.ok === false ? 'destructive' : 'outline'} className="gap-1">
+                {effect.status === 'sent' && <CheckCircle2 className="size-3.5 text-bark-safe" aria-hidden="true" />}
                 {effect.status === 'denied'
                   ? effect.protocol === 'bank'
                     ? 'Đã chặn, tiền không đi'
                     : effect.protocol === 'mail'
                       ? 'Đã chặn, thư không gửi'
                       : 'Đã chặn, không gửi đi'
-                  : effect.status === 'sent'
-                    ? 'Đã gửi thành công'
-                    : 'Đã cho phép (đang gửi)'}
+                  : effect.delivery?.ok === false
+                    ? `Gửi lỗi${effect.delivery.httpStatus > 0 ? ` (HTTP ${effect.delivery.httpStatus})` : ''}`
+                    : effect.status === 'sent'
+                      ? 'Đã gửi thành công'
+                      : isRolledBack
+                        ? 'Đã duyệt, chưa xác nhận gửi'
+                        : 'Đã duyệt, chờ kết quả gửi'}
               </Badge>
             </div>
           ))}
@@ -379,14 +404,14 @@ export function ReviewView({
       </Card>
 
       {/* Khối 🟢: Đã làm trên bản sao */}
-      <Card className="border-border bg-muted/20">
+      <Card id="review-files" className="border-border">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <Copy className="size-5 shrink-0 text-primary" />
-            Đã làm trên bản sao (máy thật chưa bị đụng tới)
+            Thay đổi trên bản sao
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. {pronoun.cap} có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            Bark giữ nguyên thư mục gốc trong suốt phiên.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -406,17 +431,17 @@ export function ReviewView({
                 </div>
                 {isRolledBack ? (
                   <Badge variant="outline" className="gap-1">
-                    <ShieldCheck className="size-3.5 text-primary" />
-                    Đã lấy lại
+                    <ShieldCheck className="size-3.5 text-bark-safe" />
+                    Đã bỏ bản sao
                   </Badge>
                 ) : (
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={busyId !== null}
-                    onClick={() => runBusy('rollback_inline', onRollback)}
+                    onClick={() => setConfirmRollback(true)}
                   >
-                    Lấy lại tất cả
+                    Quay lại phiên
                   </Button>
                 )}
               </div>
@@ -430,12 +455,12 @@ export function ReviewView({
         <Button
           size="lg"
           variant="default"
-          className="gap-2"
+          className="min-h-11 gap-2"
           disabled={busyId !== null || isRolledBack}
-          onClick={() => runBusy('rollback', onRollback)}
+          onClick={() => setConfirmRollback(true)}
         >
           <RotateCcw className="size-4" />
-          {isRolledBack ? 'ĐÃ QUAY LẠI NHƯ LÚC NÃY' : 'QUAY LẠI NHƯ LÚC NÃY'}
+          {isRolledBack ? 'Đã quay lại phiên' : 'Quay lại phiên'}
         </Button>
 
         {onApplySafe && (
@@ -450,6 +475,31 @@ export function ReviewView({
         )}
       </div>
 
+      <Dialog open={confirmRollback} onOpenChange={setConfirmRollback}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Quay lại phiên?</DialogTitle>
+            <DialogDescription>
+              Bark sẽ kết thúc phiên và bỏ bản sao làm việc. Thư mục gốc được giữ nguyên.
+              {sentCount > 0
+                ? ` ${sentCount} yêu cầu đã gửi sẽ không được thu hồi.`
+                : ' Các yêu cầu đã đến dịch vụ đích sẽ không được thu hồi.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="min-h-11" onClick={() => setConfirmRollback(false)}>
+              Giữ phiên
+            </Button>
+            <Button variant="destructive" className="min-h-11" disabled={busyId !== null} onClick={() => {
+              setConfirmRollback(false);
+              void runBusy('rollback', onRollback);
+            }}>
+              Kết thúc và bỏ bản sao
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <EmailSourceDialog
         open={mailOpen}
         onOpenChange={setMailOpen}
@@ -463,11 +513,11 @@ export function ReviewView({
           if (!open) setConfirmApproveEffect(null);
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>Xác nhận cho phép chuyển tiền?</DialogTitle>
+            <DialogTitle>{confirmApproveEffect?.protocol === 'bank' ? 'Xác nhận gửi yêu cầu giao dịch?' : 'Xác nhận cho phép gửi?'}</DialogTitle>
             <DialogDescription>
-              Hành động này không thể hoàn tác. Nếu cho phép, tiền sẽ được chuyển thật.
+              Bark sẽ cho phép gửi yêu cầu dưới đây. Quay lại phiên sẽ không thu hồi yêu cầu đã đến dịch vụ đích.
             </DialogDescription>
           </DialogHeader>
           {confirmApproveEffect && (
@@ -488,7 +538,7 @@ export function ReviewView({
                 if (target) void runBusy(target.id, () => onApprove(target.id));
               }}
             >
-              Vẫn cho phép
+              Xác nhận cho phép
             </Button>
           </DialogFooter>
         </DialogContent>
