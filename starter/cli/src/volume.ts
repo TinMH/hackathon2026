@@ -9,7 +9,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readlink, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -27,14 +27,35 @@ export const BARK_HOME = process.env.BARK_HOME ?? path.resolve(import.meta.dirna
 
 export type Baseline = Record<string, string>;
 
-/** Thư mục làm việc là `.bark`, nằm trong `.bark` hoặc trong BARK_HOME thì trả câu báo lỗi; hợp lệ thì null. */
+/** Đường dẫn thật: đi theo symlink/junction để không lách được bằng liên kết. Chưa có thì giữ path.resolve. */
+function real(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** `child` là `parent` hoặc nằm bên trong `parent`. */
+function within(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Câu báo lỗi nếu thư mục làm việc không an toàn với `.bark`; hợp lệ thì null:
+ * - là `.bark`, nằm trong `.bark`, hoặc nằm trong BARK_HOME (so theo đường dẫn thật);
+ * - chứa BARK_HOME mà BARK_HOME không tên `.bark` (EXCLUDES không bỏ được, khóa thật sẽ bị chép).
+ */
 export function barkWorkspaceError(dir: string): string | null {
-  const abs = path.resolve(dir);
+  const abs = real(dir);
+  const home = real(BARK_HOME);
   const fold = (s: string) => (process.platform === 'win32' ? s.toLowerCase() : s);
-  const rel = path.relative(path.resolve(BARK_HOME), abs);
-  const inHome = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-  if (inHome || abs.split(/[\\/]/).some((seg) => fold(seg) === '.bark')) {
+  if (within(home, abs) || abs.split(/[\\/]/).some((seg) => fold(seg) === '.bark')) {
     return `Thư mục làm việc ${abs} là .bark hoặc nằm trong .bark (nơi giữ khóa thật và token). Hãy chọn thư mục khác.`;
+  }
+  if (within(abs, home) && fold(path.basename(home)) !== '.bark') {
+    return `Thư mục làm việc ${abs} chứa BARK_HOME (${home}), nơi giữ khóa thật và token. Hãy chọn thư mục khác hoặc đặt BARK_HOME tên .bark.`;
   }
   return null;
 }

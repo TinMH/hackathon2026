@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -57,6 +57,24 @@ test('thư mục làm việc là .bark hoặc nằm trong .bark thì bị từ c
   assert.match(barkWorkspaceError(path.join(base, '.bark', 'runs', 'r1')) ?? '', /\.bark/);
   assert.ok(barkWorkspaceError(home), 'chính BARK_HOME cũng bị từ chối dù tên khác .bark');
   assert.ok(barkWorkspaceError(path.join(home, 'runs')));
+});
+
+test('không lách được bằng liên kết thư mục trỏ vào .bark hay BARK_HOME (#119 review)', () => {
+  const root = makeTreeWithBark();
+  try {
+    symlinkSync(path.join(root, '.bark'), path.join(root, 'lnk'), 'junction');
+    symlinkSync(home, path.join(root, 'lnk-home'), 'junction');
+    assert.match(barkWorkspaceError(path.join(root, 'lnk')) ?? '', /\.bark/);
+    assert.ok(barkWorkspaceError(path.join(root, 'lnk-home')));
+    assert.equal(barkWorkspaceError(root), null, 'thư mục có .bark ở trong vẫn dùng được: bản sao tự bỏ .bark');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('thư mục làm việc chứa BARK_HOME không tên .bark thì bị từ chối (#119 review)', () => {
+  // home = <tmp>/bark-home-xxx: tên khác .bark, EXCLUDES không bỏ được.
+  assert.match(barkWorkspaceError(path.dirname(home)) ?? '', /chứa BARK_HOME/);
 });
 
 test('volume -work không có .bark ở cấp nào (#119)', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
