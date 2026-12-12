@@ -53,6 +53,8 @@ export function names(prefix: string, runId: string) {
     workVolume: `${base}-work`,
     sockVolume: `${base}-sock`,
     guardVolume: `${base}-guard`,
+    /** Container Egress của phiên (T22): `<prefix>-egress-<runId>`. */
+    egressContainer: `${prefix}-egress-${runId}`,
   };
 }
 
