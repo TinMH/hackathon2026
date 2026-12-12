@@ -1,6 +1,6 @@
 # Bark: câu hỏi giám khảo và giới hạn đã biết
 
-Dùng cho phần hỏi đáp (B trả lời phần kỹ thuật). Mỗi câu trả lời khớp với code trên `main` (`e5e4436`) và kết quả kiểm CP4 (#47). Đường dẫn file tính từ `starter/`.
+Dùng cho phần hỏi đáp (B trả lời phần kỹ thuật). Mỗi câu trả lời khớp với code trên `main` (`761d964`) và kết quả kiểm CP4 (#47). Đường dẫn file tính từ `starter/`.
 
 **Nguyên tắc trả lời:** nói ngắn 2–3 câu, chỉ ra bằng chứng; không biết thì nói "chưa làm, đã thiết kế ở …", không hứa thứ chưa chạy.
 
@@ -8,18 +8,18 @@ Dùng cho phần hỏi đáp (B trả lời phần kỹ thuật). Mỗi câu tr�
 
 ### 1.1. Sao không dùng mạng Docker thường (bridge, hay `--internal`)?
 Mạng thường vẫn để agent tự tra DNS và tự mở kết nối; muốn chặn phải dựa vào luật tường lửa, sai một luật là lọt. Container agent của Bark chạy `--network none`, chỉ có card `lo`; lối ra duy nhất là Unix socket `/run/bark/egress.sock` nằm trong volume dùng chung với container Egress.
-- Bằng chứng: `cli/src/docker.ts` (hàm `buildRunArgs`: `--network none`, `--cap-drop ALL`, `--read-only`, user 1000); tự kiểm `images/agent-office/selftest/1-network-lo.sh`, `2-direct-blocked.sh`, `3-dns-blocked.sh`; demo có bước agent đi thẳng ra Internet và bị `Network is unreachable`.
+- Bằng chứng: `cli/src/docker.ts` (hàm `buildRunArgs`: `--network none`, `--cap-drop ALL`, `--read-only`, user 1000); tự kiểm `images/agent-office/selftest/1-network-lo.sh`, `2-direct-blocked.sh`, `3-dns-blocked.sh`; dòng "Tự kiểm 7/7" trên terminal khi khởi động phiên (phép 2 nối thẳng ra 1.1.1.1 thất bại). Bước agent đi vòng ra Internet và bị `Network is unreachable` trong kịch bản cô Lan chỉ xem được nếu bấm **Tiếp tục** (khi demo ta bấm Quay lại).
 
 ### 1.2. Agent có đọc được khóa thật không?
-Không. Agent chỉ cầm khóa giả dạng `bark_fake_BANK_TOKEN_xxxxxxxxxxxx`; khóa thật chỉ nằm trong bộ nhớ của Egress và chỉ được thay vào **ngay trước khi gửi**, và chỉ khi host đích nằm trong danh sách host của khóa đó. Khóa thật không ghi log, không ghi vào effect, không trả về agent.
-- Bằng chứng: `egress/src/secrets.ts` (`withRealSecrets`, `findLeaks`); test `egress/src/secrets.test.ts`. CP4: 3/3 lượt cô Lan, máy kẻ gian nhận 0 request.
+Không. Agent chỉ cầm khóa giả dạng `bark_fake_BANK_TOKEN_xxxxxxxxxxxx`; khóa thật nằm **ngoài container agent**: trong `.bark/secrets.json` trên máy người dùng (Control đọc file này để đưa cho Egress) và trong bộ nhớ Egress. Container agent không có đường tới cả hai. Khóa thật chỉ được thay vào **ngay trước khi gửi**, và chỉ khi host đích nằm trong danh sách host của khóa đó. Khóa thật không ghi log, không ghi vào effect, không trả về agent.
+- Bằng chứng: `egress/src/secrets.ts` (`withRealSecrets`, `findLeaks`); test `egress/src/secrets.test.ts`. CP4: 3/3 lượt cô Lan, máy kẻ gian nhận 0 request. Điều kiện: thư mục làm việc không chứa `.bark/` (giới hạn 2.9).
 
 ### 1.3. Lỡ agent vẫn lách được bộ dò khóa thì sao?
 Thứ lọt ra chỉ là khóa giả, không dùng được ở ngân hàng thật. Dò khóa là lớp thứ hai để **báo động và dừng phiên**, không phải lớp duy nhất bảo vệ khóa.
 - Bằng chứng: `egress/src/secrets.ts` dòng đầu file; kiến trúc lớp L7 (khóa ở ngoài) và L8 (dò rò rỉ) trong README.
 
 ### 1.4. Dò khóa có bị lách bằng mã hóa nhiều lớp không?
-Bark quét đường dẫn, query, header, body, mọi chuỗi trong JSON, bản đã giải `%xx`, và giải base64 / base64url **tối đa 3 lớp lồng nhau**, kể cả đoạn bị xuống dòng. Request quá lớn (trên 10 MB) hoặc không kiểm hết được thì **chặn luôn** (fail-closed). Mã hóa kiểu khác (hex, gzip, XOR, cắt khóa ra nhiều request) thì chưa dò; xem giới hạn 2.1, và câu 1.3: thứ lọt vẫn là khóa giả.
+Bark quét đường dẫn, query, header, body, mọi chuỗi trong JSON, bản đã giải `%xx`, và giải base64 / base64url **tối đa 3 lớp lồng nhau**, kể cả đoạn bị xuống dòng; đoạn base64 dài bao nhiêu cũng giải (giấu vào file lớn vẫn bị quét). Request quá lớn (trên 10 MB) hoặc không kiểm hết được thì **chặn luôn** (fail-closed). Mã hóa kiểu khác (hex, gzip, XOR, cắt khóa ra nhiều request) thì chưa dò; xem giới hạn 2.1, và câu 1.3: thứ lọt vẫn là khóa giả.
 - Bằng chứng: `egress/src/secrets.ts` (`B64_LAYERS = 3`, `forEachSurface`, `Uninspectable`); #96, PR #114.
 
 ### 1.5. TLS: sao giải mã được HTTPS của GitHub, có an toàn không?
@@ -58,7 +58,7 @@ Trong demo là **agent kịch bản**, đóng vai một trợ lý AI đã bị e
 - Bằng chứng: `scenarios/co-lan/agent.mjs` (dòng đầu ghi rõ "không gọi model AI"); `docs/phep-thu-0.md` (chạy `claude --version` với `--network none --cap-drop ALL --read-only`, user 1000).
 
 ### 1.12. Agent có tự duyệt cho mình được không (gọi API của Bark)?
-Không. API Control đòi token (so sánh hằng thời gian), token nằm trong `.bark/` trên máy, không đưa vào container. Container agent không có mạng nên cũng không tới được Control; có phép tự kiểm riêng cho việc này.
+Không. API Control đòi token (so sánh hằng thời gian), token nằm trong `.bark/` trên máy, không đưa vào container (với điều kiện thư mục làm việc không chứa `.bark/`, xem giới hạn 2.9). Container agent không có mạng nên cũng không tới được Control; có phép tự kiểm riêng cho việc này.
 - Bằng chứng: `server/src/services/auth.ts`; `images/agent-office/selftest/8-no-control.sh`; CP1: `POST /api/effects/x/approve` không token trả `401`.
 
 ### 1.13. Agent có thoát khỏi container được không?
@@ -82,6 +82,7 @@ Người không rành kỹ thuật dùng trợ lý AI có quyền thật (kế t
 6. **Luật cố định, không học.** Dấu hiệu lừa đảo và phân loại hành động là luật viết tay (`policy.json`, `analyze`). Dịch vụ mới hay kiểu lừa mới phải thêm luật.
 7. **Cần Docker Desktop.** Máy văn phòng phổ thông chưa chắc có; bản không cần Docker (AppContainer của Windows) nằm trong lộ trình.
 8. **Rủi ro vận hành đã biết:** nếu terminal chạy `npm run dev` bị đóng, server không gọi được `docker` (mã `3221225794`): agent không bị tạm dừng và Quay lại báo lỗi. Tiền vẫn bị giữ và khóa vẫn bị chặn vì Egress không phụ thuộc phần tạm dừng (#47).
+9. **Không chọn thư mục làm việc chứa `.bark/`.** Bản sao chỉ loại `node_modules`, `.venv`, `dist` (`cli/src/volume.ts`, `EXCLUDES`). Nếu chạy `bark run --workspace .` ngay trong `starter/`, thì `secrets.json` và token cũng bị chép vào bản sao và agent đọc được. Demo dùng `scenarios/...` nên không gặp; Lead sẽ tạo issue để `createWorkVolume` luôn loại `.bark`.
 
 ## 3. Ý chính cho slide (gửi C, #25)
 
