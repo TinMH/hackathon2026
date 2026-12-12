@@ -22,12 +22,19 @@ export type ProxyRequest = {
 
 /** Quyết định cho một request: gửi đi (có thể kèm bản đã sửa, ví dụ đã thay khóa) hoặc tự trả lời agent. */
 export type Decision =
-  | { action: 'forward'; request?: ProxyRequest; note?: string }
+  | {
+      action: 'forward';
+      request?: ProxyRequest;
+      note?: string;
+      /** Gọi khi đích trả lời xong, kèm body (tối đa 2 MB). Dùng để ghi provenance; lỗi trong đây không ảnh hưởng agent. */
+      onResponse?: (status: number, body: Buffer) => void;
+    }
   | { action: 'reply'; status: number; body: unknown; result: string; note?: string };
 
 export type Inspector = (req: ProxyRequest) => Decision | Promise<Decision>;
 
 const MAX_BODY = 10 * 1024 * 1024;
+const MAX_TAP = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const HOP_BY_HOP = new Set([
   'connection',
@@ -102,7 +109,12 @@ function replyJson(res: http.ServerResponse, status: number, body: unknown): voi
 }
 
 /** Gửi request tới đích thật. Không có trong bảng host thì vẫn chặn (bộ xét có sai cũng không lọt). */
-function forward(preq: ProxyRequest, res: http.ServerResponse, note?: string): void {
+function forward(
+  preq: ProxyRequest,
+  res: http.ServerResponse,
+  note?: string,
+  onResponse?: (status: number, body: Buffer) => void,
+): void {
   const up = upstreamFor(preq.host);
   if (!up) {
     const d = blocked(preq.host) as Extract<Decision, { action: 'reply' }>;
@@ -117,6 +129,21 @@ function forward(preq: ProxyRequest, res: http.ServerResponse, note?: string): v
       const h = cleanHeaders(upRes.headers);
       res.writeHead(upRes.statusCode ?? 502, h);
       upRes.on('error', () => res.destroy());
+      if (onResponse) {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        upRes.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size <= MAX_TAP) chunks.push(c);
+        });
+        upRes.on('end', () => {
+          try {
+            onResponse(upRes.statusCode ?? 0, Buffer.concat(chunks));
+          } catch (err) {
+            console.error('[egress] lỗi onResponse:', err);
+          }
+        });
+      }
       upRes.pipe(res);
       logRequest({ method: preq.method, host: preq.host, path: preq.path, result: `cho qua ${upRes.statusCode}`, note });
     },
@@ -165,7 +192,7 @@ export function createProxy(inspect: Inspector = allowKnownHosts): http.Server {
       logRequest({ method, host: preq.host, path: preq.path, result: decision.result, note: decision.note });
       return;
     }
-    forward(decision.request ?? preq, res, decision.note);
+    forward(decision.request ?? preq, res, decision.note, decision.onResponse);
   });
 
   // HTTPS qua proxy: chặn hết ở P0 (chưa giải mã TLS thì không biết bên trong là gì).
