@@ -718,3 +718,17 @@ test('G-LIVE-10b có nhãn ⟦LOẠI_n_k⟧ thì mô hình được nhắc đó 
   const plain = transformChatRequest({ model: 'x', messages: [{ role: 'user', content: 'Gọi 0977111222 giúp tôi' }] }).body as { messages: { role: string }[] };
   assert.equal(plain.messages[0].role, 'user');
 });
+
+test('G-LIVE-11 số bàn Việt Nam và số nước ngoài được che; cùng số khác cách viết chung số thứ tự; không che nhầm phiên bản, giá, ngày, hotline', () => {
+  const v = new Vault();
+  const lab = (s: string) => v.mask(s).text;
+  for (const s of ['024 3825 1234', '(024) 3825 1234', '+84 24 3825 1234', '028.3829.1234', '(0236) 382 1234', '+1 (415) 555-0123', '+44 20 7946 0958', '+65 6123 4567', '+86 138 0013 8000']) {
+    assert.match(lab(s), /^⟦SĐT_\d+(?:_\d+)?⟧$/, s);
+  }
+  const n = (x: string) => x.match(/SĐT_(\d+)/)![1];
+  assert.equal(n(lab('024 3825 1234')), n(lab('+84 24 3825 1234')));
+  assert.equal(n(lab('024 3825 1234')), n(lab('(024) 3825 1234')));
+  const a = lab('gọi +1 (415) 555-0123'), b = lab('gọi +14155550123');
+  assert.equal(a.match(/SĐT_(\d+)/)![1], b.match(/SĐT_(\d+)/)![1]);
+  for (const s of ['phiên bản 2.4.10', 'giá 1.200.000đ', 'ngày 02/12/2026', 'mã 0241234', 'tổng +5 điểm', 'hotline 1900 545 413', 'năm 2024']) assert.equal(lab(s), s);
+});
