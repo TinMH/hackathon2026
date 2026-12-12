@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { Effect, MailMessage, Run, RunDetail } from '@bark/shared';
 import { initReviewToken, reviewApi } from './api';
-import { subscribeReviewEvents, upsertEffect } from './live';
+import { mergeEffects, subscribeReviewEvents, upsertEffect } from './live';
 
 export type ReviewData = {
   run: RunDetail | null;
@@ -41,7 +41,8 @@ export function useReviewData(runId: string | undefined): ReviewData {
         ]);
         if (!mountedRef.current) return;
         setRun(runData);
-        setEffects(effectList);
+        // Gộp thay vì thay cả danh sách: effect SSE đến trong lúc đang tải không bị ghi đè.
+        setEffects((prev) => mergeEffects(prev, effectList));
         setError(null);
       } catch (err) {
         if (!mountedRef.current) return;
@@ -74,23 +75,43 @@ export function useReviewData(runId: string | undefined): ReviewData {
 
     void fetchSnapshot(runId, resolvedToken, true);
 
+    // Mỗi effect mới làm sổ cái dài thêm: hỏi lại `ledgerOk` (gom nhiều sự kiện liền nhau thành một lần).
+    let ledgerTimer: ReturnType<typeof setTimeout> | null = null;
+    const refreshLedger = () => {
+      if (ledgerTimer) clearTimeout(ledgerTimer);
+      ledgerTimer = setTimeout(() => {
+        reviewApi<RunDetail>(`/runs/${encodeURIComponent(runId)}`, resolvedToken)
+          .then((detail) => {
+            if (mountedRef.current) setRun(detail);
+          })
+          .catch(() => {
+            /* lần sau thử lại */
+          });
+      }, 500);
+    };
+
     const unsubscribe = subscribeReviewEvents({
       runId,
       token: resolvedToken,
       onEffect: (incoming) => {
         if (!mountedRef.current) return;
         setEffects((prev) => upsertEffect(prev, incoming));
+        refreshLedger();
       },
       onRun: (incomingRun) => {
         if (!mountedRef.current) return;
         setRun((prev) => (prev ? { ...prev, ...incomingRun } : { ...incomingRun, ledgerOk: true }));
       },
-      onReconnect: () => {
+      // Mỗi lần stream mở (cả sau khi nối lại): tải snapshot để bù sự kiện đã lỡ.
+      onOpen: () => {
         void fetchSnapshot(runId, resolvedToken, false);
       },
     });
 
-    return unsubscribe;
+    return () => {
+      if (ledgerTimer) clearTimeout(ledgerTimer);
+      unsubscribe();
+    };
   }, [runId, token, fetchSnapshot]);
 
   const onRetry = useCallback(() => {

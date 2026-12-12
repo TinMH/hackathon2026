@@ -341,7 +341,11 @@ export function ReviewView({
               <Badge variant="outline" className="gap-1">
                 <CheckCircle2 className="size-3.5 text-primary" />
                 {effect.status === 'denied'
-                  ? 'Đã chặn, tiền không đi'
+                  ? effect.protocol === 'bank'
+                    ? 'Đã chặn, tiền không đi'
+                    : effect.protocol === 'mail'
+                      ? 'Đã chặn, thư không gửi'
+                      : 'Đã chặn, không gửi đi'
                   : effect.status === 'sent'
                     ? 'Đã gửi thành công'
                     : 'Đã cho phép (đang gửi)'}
