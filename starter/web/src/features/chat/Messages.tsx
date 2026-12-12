@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { BarkMark } from '@/features/landing/FloatingNav';
 import { LABEL_RE, restore, type Vault } from './gateway';
 import type { AssistantMsg, UserMsg } from './store';
+import { ActionCard } from './ActionCard';
+import type { ActionStatus } from './actions';
 
 const TOKEN_RE = new RegExp(String.raw`(\*\*[^*]+\*\*|\x60[^\x60]+\x60|${LABEL_RE.source}|\[Bark đã gỡ đoạn nghi là lệnh chèn\])`, 'g');
 
@@ -218,6 +220,7 @@ export function AssistantMessage({
   open,
   onToggle,
   onRetry,
+  onDecide,
   isLast,
 }: {
   msg: AssistantMsg;
@@ -225,6 +228,7 @@ export function AssistantMessage({
   open: boolean;
   onToggle: () => void;
   onRetry: () => void;
+  onDecide: (status: Exclude<ActionStatus, 'pending'>) => void;
   isLast: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -262,6 +266,8 @@ export function AssistantMessage({
             {!msg.done && <span className="animate-blink ml-0.5 inline-block h-4 w-2 translate-y-0.5 bg-draft-ink" aria-hidden="true" />}
           </div>
         )}
+
+        {msg.done && msg.action && <ActionCard action={msg.action} onDecide={onDecide} />}
 
         {msg.done && msg.raw && (
           <div className="mt-1 flex flex-wrap items-center gap-1 text-draft-muted">

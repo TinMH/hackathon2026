@@ -1,12 +1,13 @@
 // Lưu các cuộc trò chuyện trong localStorage (trang chat chạy hoàn toàn trên trình duyệt).
 import { useCallback, useEffect, useState } from 'react';
 import type { GatewayResult, Vault } from './gateway';
+import type { PendingAction } from './actions';
 
 /** Harness lúc gửi: system prompt mô hình nhận (đã che, đã gỡ) và tóm tắt để hiện trong Mặt cắt. */
 export type HarnessSnapshot = { system: string; skills: number; mcp: number; removed: number; masked: number };
 export type UserMsg = { id: string; role: 'user'; text: string; attachment?: string; gateway: GatewayResult; harness?: HarnessSnapshot; at: number };
 /** model: tên model thật đã trả lời; không có nghĩa là chế độ mô phỏng. */
-export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number };
+export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction };
 export type Msg = UserMsg | AssistantMsg;
 export type Conversation = { id: string; title: string; updatedAt: number; messages: Msg[]; vault: Vault };
 
