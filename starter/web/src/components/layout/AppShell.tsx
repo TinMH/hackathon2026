@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 const NAV = [
   { to: '/', label: 'Trang chủ' },
+  { to: '/review/r-demo', label: 'Duyệt phiên' },
   // { to: '/dashboard', label: 'Dashboard' },
 ];
 
