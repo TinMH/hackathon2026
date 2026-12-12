@@ -1,6 +1,6 @@
 // Trang chat kiểu ChatGPT kiêm harness: soul.md + skill + MCP + model + API, mọi thứ tới mô hình đều đi qua cổng Bark.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelLeftOpen, Scissors, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
+import { FolderLock, PanelLeftOpen, Scissors, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { BarkMark } from '@/features/landing/FloatingNav';
@@ -16,6 +16,10 @@ import { getHarnessDef, getProvider } from '@/features/harness/catalog';
 import { compileHarness } from '@/features/harness/compile';
 import { ModelError, isSimulated, modelLabel, providerReady, streamModel, type ChatTurn } from '@/features/harness/providers';
 import { useHarness } from '@/features/harness/store';
+import { RunTranscript, getToken, runAgent, stopAgent, useHarnessList } from '@/features/agent/api';
+import { KiloError, kiloApi } from '@/features/agent/kilo';
+import type { KiloTurn } from '@/features/chat/store';
+import { ProjectBar, projectBlocker, useProject } from '@/features/agent/ProjectBar';
 
 const SUGGESTIONS = [
   {
@@ -58,8 +62,13 @@ export default function ChatPage() {
   const [draft, setDraft] = useState<{ text: string; attachment?: string; n: number }>();
   const { harness, patch, reset } = useHarness();
   const [panel, setPanel] = useState<HarnessTab | null>(null);
+  const { project, patch: patchProject, remember } = useProject();
+  const [token, setToken] = useState<string | null>(() => getToken());
+  const { list: harnesses, error: harnessError, reload: reloadHarnesses } = useHarnessList(project.enabled ? token : null);
   const timers = useRef<{ wait?: number; tick?: number }>({});
   const abortRef = useRef<AbortController | null>(null);
+  const askDecisions = useRef(new Map<string, 'allowed' | 'denied'>());
+  const kiloModel = useRef<string | null>(null);
   const stream = useRef<{ convId: string; msgId: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -172,7 +181,188 @@ export default function ChatPage() {
       });
   };
 
+  // Chạy thật: harness chạy trong lồng Bark trên bản sao của project; lời agent + thẻ "đã làm gì" hiện trong chat.
+  // Chat với Kilo Code thật (kilo acp) trên bản sao của project: nối tiếp cùng một phiên trong cuộc trò chuyện.
+  const respondKilo = (convId: string, replyId: string, prompt: string, conv: Conversation) => {
+    const workspace = project.workspace.trim();
+    remember(workspace);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    stream.current = { convId, msgId: replyId };
+    setStreamingId(replyId);
+    let text = '';
+    let lastMsgId: string | undefined;
+    let model = 'Kilo Code · bản sao';
+    const turn: KiloTurn = { sid: '', workspace, steps: [], asks: [], running: true };
+    // Quyết định duyệt người dùng bấm trong lúc chạy (thẻ cập nhật qua patchKilo, ở đây giữ để không bị ghi đè).
+    const decided = askDecisions.current;
+    const render = (extra: Partial<AssistantMsg> = {}) =>
+      update(convId, (c) => ({
+        ...c,
+        messages: c.messages.map((m) =>
+          m.id === replyId && m.role === 'assistant'
+            ? { ...m, raw: text, model, kilo: { ...turn, steps: [...turn.steps], asks: turn.asks.map((a) => ({ ...a, status: decided.get(a.askId) ?? a.status })) }, ...extra }
+            : m,
+        ),
+      }));
+    let queued = false;
+    const soon = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (abortRef.current === ctrl) render();
+      });
+    };
+    const open = async (): Promise<string> => {
+      text = '_Bark đang chép project ra bản sao và mở Kilo Code…_';
+      render();
+      const s = await kiloApi.open(token!, workspace);
+      update(convId, (c) => ({ ...c, kilo: { sid: s.sid, workspace } }));
+      text = '';
+      model = s.model ? `Kilo Code · ${s.model} · bản sao` : model;
+      kiloModel.current = model;
+      render();
+      return s.sid;
+    };
+    (async () => {
+      if (kiloModel.current) model = kiloModel.current;
+      let sid = conv.kilo && conv.kilo.workspace === workspace ? conv.kilo.sid : await open();
+      const go = (id: string) =>
+        kiloApi.prompt(token!, id, prompt, (e) => {
+          if (e.type === 'text') {
+            if (lastMsgId && e.messageId && e.messageId !== lastMsgId && text && !text.endsWith('\n')) text += '\n\n';
+            lastMsgId = e.messageId ?? lastMsgId;
+            text += e.text;
+          }
+          else if (e.type === 'tool') {
+            const i = turn.steps.findIndex((x) => x.id === e.id);
+            if (i >= 0) turn.steps[i] = { ...turn.steps[i], failed: e.failed };
+            else turn.steps.push({ id: e.id, kind: e.kind, title: e.title, path: e.path, failed: e.failed });
+          } else if (e.type === 'ask') {
+            turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, reasons: e.reasons, status: 'pending' });
+            requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
+          } else if (e.type === 'auto') turn.steps.push({ id: `auto-${turn.steps.length}`, kind: 'execute', title: 'Chạy lệnh', command: e.command, auto: true });
+          else if (e.type === 'end') turn.changes = e.changes;
+          else if (e.type === 'error') text += `\n\n_Lỗi: ${e.message}_`;
+          soon();
+        }, ctrl.signal);
+      turn.sid = sid;
+      try {
+        await go(sid);
+      } catch (e) {
+        // Phiên cũ mất (server khởi động lại): mở phiên mới rồi gửi lại.
+        if (e instanceof KiloError && e.status === 404) {
+          sid = await open();
+          turn.sid = sid;
+          await go(sid);
+        } else throw e;
+      }
+    })()
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return;
+        const msg = e instanceof Error ? e.message : 'Lỗi không xác định';
+        text = `${text}\n\n_Không chạy được Kilo Code: ${msg}_`.trim();
+        toast.error(`Không chạy được Kilo Code: ${msg}`);
+      })
+      .finally(() => {
+        turn.running = false;
+        turn.asks = turn.asks.map((a) => ({ ...a, status: decided.get(a.askId) ?? (a.status === 'pending' ? 'expired' : a.status) }));
+        render();
+        if (abortRef.current === ctrl) {
+          abortRef.current = null;
+          finish();
+        }
+      });
+  };
+
+  const patchKilo = (msgId: string, fn: (k: KiloTurn) => KiloTurn) => {
+    if (!active) return;
+    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === msgId && m.role === 'assistant' && m.kilo ? { ...m, kilo: fn(m.kilo) } : m)) }));
+  };
+  const kiloHandlers = (m: AssistantMsg) =>
+    m.kilo && token
+      ? {
+          onAsk: (askId: string, allow: boolean) => {
+            askDecisions.current.set(askId, allow ? 'allowed' : 'denied');
+            patchKilo(m.id, (k) => ({ ...k, asks: k.asks.map((a) => (a.askId === askId ? { ...a, status: allow ? 'allowed' : 'denied' } : a)) }));
+            kiloApi.permission(token, m.kilo!.sid, askId, allow).catch((e: Error) => toast.error(e.message));
+          },
+          onApply: async (paths?: string[]) => {
+            try {
+              const r = await kiloApi.apply(token, m.kilo!.sid, paths);
+              patchKilo(m.id, (k) => ({ ...k, applied: [...(k.applied ?? []), ...r.applied.map((c) => c.path)], backup: r.backup ?? k.backup }));
+              toast.success(`Đã áp ${r.applied.length} file vào project thật${r.backup ? ', bản cũ đã sao lưu' : ''}.`);
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          },
+          onDiscard: async (paths?: string[]) => {
+            try {
+              const r = await kiloApi.discard(token, m.kilo!.sid, paths);
+              patchKilo(m.id, (k) => ({ ...k, discarded: [...(k.discarded ?? []), ...r.discarded.map((c) => c.path)] }));
+              toast(`Đã bỏ ${r.discarded.length} thay đổi trên bản sao.`);
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          },
+        }
+      : undefined;
+
+  const respondAgent = (convId: string, replyId: string, prompt: string) => {
+    const h = harnesses?.find((x) => x.id === project.harness);
+    const name = h?.name ?? project.harness;
+    const workspace = project.workspace.trim();
+    remember(workspace);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    stream.current = { convId, msgId: replyId };
+    setStreamingId(replyId);
+    const t = new RunTranscript();
+    const render = (running: boolean) =>
+      update(convId, (c) => ({
+        ...c,
+        messages: c.messages.map((m) =>
+          m.id === replyId && m.role === 'assistant'
+            ? {
+                ...m,
+                raw: t.text(running),
+                model: `${name} · trong Bark`,
+                run: { harness: name, workspace, runId: t.runId, reviewPath: t.reviewPath, changes: [...t.changes], summary: t.summary || undefined, code: t.code, running },
+              }
+            : m,
+        ),
+      }));
+    render(true);
+    let queued = false;
+    runAgent(token!, { harness: project.harness, workspace, prompt }, (e) => {
+      t.push(e);
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (abortRef.current === ctrl) render(true);
+      });
+    }, ctrl.signal)
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return;
+        t.errors.push(e instanceof Error ? e.message : 'Lỗi không xác định');
+        toast.error(`Không chạy được ${name}: ${e instanceof Error ? e.message : ''}`);
+      })
+      .finally(() => {
+        render(false);
+        if (abortRef.current === ctrl) {
+          abortRef.current = null;
+          finish();
+        }
+      });
+  };
+
   const send = (text: string, attachment?: string) => {
+    if (project.enabled) {
+      const blocker = projectBlocker(project, token, harnesses);
+      if (blocker) return void toast.warning(blocker);
+    }
     const conv = active ?? create(text.length > 42 ? `${text.slice(0, 42)}…` : text);
     const vault = { ...conv.vault };
     // Cùng một vault cho system prompt và tin nhắn: cùng giá trị → cùng nhãn.
@@ -194,10 +384,14 @@ export default function ChatPage() {
       at: Date.now(),
     };
     // Việc rủi ro (chuyển tiền, gửi email, xóa): không làm ngay, giữ lại chờ người duyệt như Egress.
-    const action = detectAction(text, attachment, gateway, uid()) ?? undefined;
+    // Chạy thật thì Egress giữ việc rủi ro thật, không cần thẻ mô phỏng.
+    const action = project.enabled ? undefined : (detectAction(text, attachment, gateway, uid()) ?? undefined);
     const reply: AssistantMsg = { id: uid(), role: 'assistant', raw: '', done: false, at: Date.now(), action };
     update(conv.id, (c) => ({ ...c, vault, updatedAt: Date.now(), messages: [...c.messages, userMsg, reply] }));
-    respond(conv.id, reply.id, userMsg, conv.messages, action);
+    const prompt = attachment ? `${text}\n\n---\n${attachment}` : text;
+    if (project.enabled && project.harness === 'kilo') respondKilo(conv.id, reply.id, prompt, conv);
+    else if (project.enabled) respondAgent(conv.id, reply.id, prompt);
+    else respond(conv.id, reply.id, userMsg, conv.messages, action);
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
   };
 
@@ -207,7 +401,9 @@ export default function ChatPage() {
     const last = msgs[msgs.length - 1];
     const prev = msgs[msgs.length - 2];
     if (last?.role !== 'assistant' || prev?.role !== 'user') return;
-    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined } : m)) }));
+    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined, run: undefined, kilo: undefined } : m)) }));
+    if (last.kilo && project.enabled) return respondKilo(active.id, last.id, prev.attachment ? `${prev.text}\n\n---\n${prev.attachment}` : prev.text, active);
+    if (last.run && project.enabled) return respondAgent(active.id, last.id, prev.attachment ? `${prev.text}\n\n---\n${prev.attachment}` : prev.text);
     respond(active.id, last.id, prev, msgs.slice(0, -2), last.action);
   };
 
@@ -314,6 +510,19 @@ export default function ChatPage() {
           </button>
           <button
             type="button"
+            onClick={() => patchProject({ enabled: !project.enabled })}
+            aria-pressed={project.enabled}
+            title="Chạy harness thật trên một thư mục của bạn, bên trong Bark"
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 font-draft-mono text-[11px] whitespace-nowrap transition-colors',
+              project.enabled ? 'border-draft-ink bg-draft-ink text-draft-paper' : 'border-draft-line text-draft-ink hover:bg-draft-ink/5',
+            )}
+          >
+            <FolderLock className="size-3.5" />
+            <span className="hidden sm:inline">Chạy thật</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setPanel('soul')}
             aria-label="Mở cấu hình harness"
             className="flex shrink-0 items-center gap-1.5 rounded-full border border-draft-line px-3 py-1.5 font-draft-mono text-[11px] whitespace-nowrap text-draft-ink transition-colors hover:bg-draft-ink/5"
@@ -383,6 +592,7 @@ export default function ChatPage() {
                     onToggle={() => toggleCut(m.id)}
                     onRetry={retry}
                     onDecide={(status) => decide(m.id, status)}
+                    kilo={kiloHandlers(m)}
                     isLast={m.id === lastAssistant?.id && !streamingId}
                   />
                 ),
@@ -392,13 +602,30 @@ export default function ChatPage() {
           </div>
         )}
 
+        {project.enabled && (
+          <ProjectBar
+            project={project}
+            patch={patchProject}
+            token={token}
+            onToken={setToken}
+            list={harnesses}
+            error={harnessError}
+            onReload={reloadHarnesses}
+          />
+        )}
         <Composer
           busy={Boolean(streamingId)}
           onSend={send}
-          onStop={finish}
+          onStop={() => {
+            if (project.enabled && token && project.harness === 'kilo' && active?.kilo) void kiloApi.cancel(token, active.kilo.sid);
+            else if (project.enabled && token) void stopAgent(token);
+            finish();
+          }}
           draft={draft}
           footnote={
-            isSimulated(harness)
+            project.enabled
+              ? 'Chạy thật: harness làm việc trên bản sao của project trong lồng Bark; việc gửi ra ngoài đi qua Egress và chờ bạn duyệt trên Bàn khóa.'
+              : isSimulated(harness)
               ? 'Chế độ mô phỏng: cổng Bark chạy ngay trên trình duyệt, che dữ liệu nhạy cảm trước khi gửi lên mô hình.'
               : `${modelLabel(harness)} · chỉ nhận bản đã che qua cổng Bark. Lỗi hay quá giờ thì tự quay về mô phỏng.`
           }
