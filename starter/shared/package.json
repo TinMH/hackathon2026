@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/contract.ts"
+    ".": "./src/contract.ts",
+    "./policy": "./src/policy.ts",
+    "./leaks": "./src/leaks.ts",
+    "./token": "./src/token.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
