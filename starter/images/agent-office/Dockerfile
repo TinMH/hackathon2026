@@ -30,15 +30,6 @@ COPY images/agent-office/entry.sh /opt/bark/entry.sh
 COPY images/agent-office/selftest/ /opt/bark/selftest/
 RUN chmod 0755 /opt/bark/entry.sh /opt/bark/selftest/*.sh
 
-# Agent của kịch bản cô Lan (T60) có thể chưa có: mượn thư mục scenarios/ (luôn có, giữ bằng .gitkeep)
-# qua bind mount lúc build, có file thì chép, không có thì bỏ qua. Không thêm lớp nào chứa cả scenarios/.
-RUN --mount=type=bind,source=scenarios,target=/mnt/scenarios \
-    if [ -f /mnt/scenarios/co-lan/agent.mjs ]; then \
-      install -m 0644 /mnt/scenarios/co-lan/agent.mjs /opt/bark/co-lan-agent.js; \
-    else \
-      echo "scenarios/co-lan/agent.mjs chưa có, bỏ qua"; \
-    fi
-
 USER agent
 WORKDIR /work
 ENTRYPOINT ["/opt/bark/entry.sh"]
