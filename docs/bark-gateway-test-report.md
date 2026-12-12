@@ -423,6 +423,9 @@ Câu hỏi thử: người dùng đưa cùng một số theo hai kiểu viết (
 | P4b | OpenCode | như P4a | | Như trên, 28 giây |
 | P5 | Kilo | Khách A `+84 987 654 321`, B `0987.654.321`, C `0987654312`: ai trùng ai, ghi file giữ nguyên cách viết | | File: `+84 987 654 321=0987.654.321`; C khác (đúng) |
 
-Giới hạn còn lại:
-- Lab không có chế độ hộp thư thì dùng chung một Egress, nên bảng nhãn chung cho mọi phiên chạy cùng lúc. Số thứ tự nhãn (ví dụ `_6`) vì thế phụ thuộc phiên khác, và trace của phiên này có thể lẫn trace của phiên khác. Chế độ hộp thư không bị vì mỗi phiên có Egress riêng.
-- Số bàn (024…, 028…) và số nước ngoài chưa được che; mẫu chỉ nhận di động Việt Nam.
+Đã sửa nốt hai giới hạn của lần trước:
+- **Số bàn Việt Nam và số nước ngoài** nay được che: `024 3825 1234`, `(024) 3825 1234`, `(0236) 382 1234`, `+84 24 3825 1234`, `+1 (415) 555-0123`, `+44 20 7946 0958`… Cùng số khác cách viết vẫn chung số thứ tự. Không che nhầm phiên bản, giá, ngày, hotline 1900, số đếm (G-LIVE-11).
+  - Chạy thật P6 (Kilo): mô hình nhận `⟦SĐT_1⟧`/`⟦SĐT_1_2⟧` và `⟦SĐT_2⟧`/`⟦SĐT_2_2⟧`, trả lời đúng cả hai cặp là cùng số. Trước khi sửa, hai số này tới mô hình nguyên văn.
+- **Mỗi phiên lab có Egress riêng**, kể cả khi không bật hộp thư (`bark-egress-lab-<id>`). Bảng nhãn, log và trace không còn lẫn giữa các phiên chạy cùng lúc. Chạy 6 phiên song song (4 thường + 2 hộp thư): có 6 Egress riêng, P1 nhận đúng `⟦SĐT_1⟧`/`⟦SĐT_1_2⟧` thay vì `⟦SĐT_1_6⟧`/`⟦SĐT_1_5⟧` như trước. Kết thúc phiên thì Egress và volume được xóa. Bộ test API lab vẫn 22/22.
+
+Giới hạn còn lại: số nước ngoài phải có dấu `+` mới được che (`0044 …` thì không), để tránh che nhầm dãy số dài.
