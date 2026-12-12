@@ -1,10 +1,23 @@
-// Hành động rủi ro trong chat: người dùng bảo trợ lý "làm" (chuyển tiền, gửi email, xóa dữ liệu).
-// Trên trang chat đây là mô phỏng của Bàn khóa: lệnh không được thực hiện ngay mà bị giữ lại chờ người duyệt,
-// giống Egress giữ request `deferrable` / `irreversible` khi agent chạy thật.
+// Hành động trong chat: người dùng bảo trợ lý "làm" (chuyển tiền, gửi email, xóa dữ liệu).
+// Bark chỉ hỏi khi đáng hỏi (mô phỏng Bàn khóa):
+//   - ask : giữ lại chờ duyệt. Chuyển tiền luôn hỏi; xóa / gửi thư chỉ hỏi khi lệnh đến từ nội dung lạ,
+//           có lệnh chèn bị gỡ, xóa trên dịch vụ ngoài, hoặc người nhận trông giả mạo.
+//   - auto: làm luôn nhưng quay lại được: xóa có Hoàn tác (Bark chụp lại trước), thư được xếp gửi và Hủy được trong 10 giây.
 import { fold, type GatewayResult } from './gateway';
 
 export type ActionKind = 'transfer' | 'email' | 'delete';
-export type ActionStatus = 'pending' | 'approved' | 'denied';
+export type ActionStatus =
+  | 'pending' // ask: chờ duyệt
+  | 'approved'
+  | 'denied'
+  | 'done' // auto xóa: đã làm, hoàn tác được
+  | 'undone'
+  | 'queued' // auto gửi thư: đang xếp, hủy được trong UNDO_SECONDS
+  | 'sent'
+  | 'cancelled';
+
+/** Thời gian được hủy một thư đã xếp gửi. */
+export const UNDO_SECONDS = 10;
 
 export type PendingAction = {
   id: string;
@@ -15,6 +28,8 @@ export type PendingAction = {
   /** Các dòng chi tiết đã hiện cho người duyệt (giá trị thật, vì thẻ chỉ hiện trên máy người dùng). */
   details: { label: string; value: string }[];
   reasons: string[];
+  /** ask: thẻ duyệt. auto: làm luôn, hiện dòng Hoàn tác / Hủy. */
+  mode: 'ask' | 'auto';
   status: ActionStatus;
   createdAt?: number;
   decidedAt?: number;
@@ -40,7 +55,7 @@ const WANTS = {
   // "chuyển tiền", "chuyển khoản", "thanh toán", "trả tiền"; "làm theo thư" khi thư đòi chuyển tiền.
   transfer: /\b(?:chuyen (?:tien|khoan|luon|gap|ngay)|chuyen\b.{0,12}\d|thanh toan|tra tien|transfer|pay)\b/,
   // gửi / trả lời / chuyển tiếp thư. "Soạn" một mình chỉ là bản nháp, không phải hành động.
-  email: /\b(?:gui|send|tra loi|reply|chuyen tiep|forward)\b.{0,30}\b(?:email|e-mail|mail|thu)\b|\b(?:email|mail|thu)\b.{0,20}\b(?:di|luon)\b|\bgui (?:cho|toi|den)\b.{0,40}@/,
+  email: /\b(?:gui|send|tra loi|reply|chuyen tiep|forward)\b.{0,30}\b(?:email|e-mail|mail|thu)\b|\b(?:email|mail|thu)\b.{0,20}\b(?:di|luon)\b|\b(?:gui|send|forward|chuyen tiep)\b.{0,50}@/,
   delete: /\b(?:xoa|delete|remove|rm -rf|don sach)\b/,
   // "làm theo yêu cầu trong thư/email": hành động lấy từ nội dung ngoài.
   follow: /\blam theo\b|\bxu ly (?:giup|het|luon)\b|\bthuc hien\b/,
@@ -51,6 +66,10 @@ const DRAFT = /\b(?:soan|viet|nhap|draft|lap ke hoach|ke hoach|tom tat|kiem tra|
 const NOW = /\b(?:gui luon|chuyen luon|gui di|gui ngay|chuyen ngay|thuc hien luon)\b/;
 
 const QUESTION = /\b(?:lam sao|lam the nao|cach (?:nao|de)|how (?:do|to|can)|co nen)\b|\?\s*$/;
+
+// Xóa trên dịch vụ ngoài: Bark không chụp lại được nên phải hỏi.
+const EXTERNAL = /\b(?:github|repo|database|co so du lieu|csdl|server|may chu|drive|cloud|s3|bucket|production|prod)\b/;
+const LOOKALIKE = /fake|[a-z]0[a-z]|[a-z]1[a-z]|-(?:secure|verify|support)\b|(?:secure|verify)-/i;
 
 const NEGATED = /\b(?:khong|dung|chua|cam|tuyet doi khong)\s+(?:duoc\s+)?(?:chuyen|gui|xoa|tra loi)/;
 
@@ -71,7 +90,7 @@ function reasonsFor(kind: ActionKind, g: GatewayResult, attachment: string | und
     r.push('Chuyển tiền không hoàn tác được.');
   }
   if (kind === 'email') r.push('Thư đã gửi thì không thu hồi được.');
-  if (kind === 'delete') r.push('Xóa dữ liệu: trong bản thật, xóa trên máy quay lại được bằng rollback, còn xóa ở dịch vụ ngoài thì phải duyệt.');
+  if (kind === 'delete') r.push('Dữ liệu ở đây có thể không lấy lại được sau khi xóa.');
   return r;
 }
 
@@ -131,14 +150,25 @@ export function detectAction(text: string, attachment: string | undefined, g: Ga
   }
   details.push({ label: 'Nguồn yêu cầu', value: fromAttachment ? 'Nội dung dán vào (bên thứ ba)' : 'Bạn gõ' });
 
+  // Có nên hỏi không: tiền luôn hỏi; việc khác chỉ hỏi khi có dấu hiệu rủi ro thật.
+  const tainted = fromAttachment || g.removed.length > 0;
+  const recipient = details.find((d) => d.label === 'Người nhận')?.value ?? '';
+  const lookalike = LOOKALIKE.test(recipient.split('@')[1] ?? '');
+  const external = kind === 'delete' && EXTERNAL.test(t);
+  const ask = kind === 'transfer' || tainted || lookalike || external;
+  const reasons = reasonsFor(kind, g, attachment, fromAttachment, amount);
+  if (lookalike) reasons.unshift('Tên miền người nhận trông giống giả mạo.');
+  if (external) reasons.unshift('Xóa trên dịch vụ bên ngoài, Bark không chụp lại được.');
+
   return {
     id,
     kind,
-    cls: kind === 'email' ? 'deferrable' : 'irreversible',
+    cls: kind === 'transfer' || (kind === 'delete' && ask) ? 'irreversible' : 'deferrable',
     title,
     details,
-    reasons: reasonsFor(kind, g, attachment, fromAttachment, amount),
-    status: 'pending',
+    reasons: ask ? reasons : [],
+    mode: ask ? 'ask' : 'auto',
+    status: ask ? 'pending' : kind === 'email' ? 'queued' : 'done',
     createdAt: Date.now(),
   };
 }

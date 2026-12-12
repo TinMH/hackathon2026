@@ -1,13 +1,84 @@
 // Thẻ "Hành động chờ duyệt": mô phỏng Bàn khóa ngay trong chat.
 // Lệnh rủi ro không được thực hiện; chỉ khi người dùng bấm Cho phép (lần hai nếu không hoàn tác được) mới coi là đã gửi.
 import { useEffect, useRef, useState } from 'react';
-import { Banknote, Check, Lock, Mail, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Banknote, Check, Lock, Mail, RotateCcw, ShieldAlert, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ActionStatus, PendingAction } from './actions';
+import { UNDO_SECONDS, type ActionStatus, type PendingAction } from './actions';
 
 const ICON = { transfer: Banknote, email: Mail, delete: Trash2 } as const;
 
-export function ActionCard({ action, onDecide }: { action: PendingAction; onDecide: (status: Exclude<ActionStatus, 'pending'>) => void }) {
+type Decide = (status: Exclude<ActionStatus, 'pending'>) => void;
+
+export function ActionCard({ action, onDecide }: { action: PendingAction; onDecide: Decide }) {
+  // Thẻ cũ lưu trước khi có `mode` coi như thẻ hỏi.
+  if (action.mode === 'auto') return <AutoAction action={action} onDecide={onDecide} />;
+  return <AskCard action={action} onDecide={onDecide} />;
+}
+
+/** Việc Bark cho làm luôn vì quay lại được: một dòng gọn, không làm phiền. */
+function AutoAction({ action, onDecide }: { action: PendingAction; onDecide: Decide }) {
+  const Icon = ICON[action.kind];
+  const target = action.details.find((d) => d.label === 'Đối tượng' || d.label === 'Người nhận')?.value;
+  const created = action.createdAt ?? 0;
+  const [now, setNow] = useState(() => Date.now());
+  const left = Math.max(0, Math.ceil((created + UNDO_SECONDS * 1000 - now) / 1000));
+  const queued = action.status === 'queued';
+
+  // Thư đang xếp: đếm ngược, hết giờ thì coi như đã gửi.
+  // Đồng hồ chạy độc lập với số lần trang vẽ lại; onDecide lấy qua ref để không khởi động lại đồng hồ.
+  const decideRef = useRef(onDecide);
+  decideRef.current = onDecide;
+  const sentRef = useRef(false);
+  useEffect(() => {
+    if (!queued) return;
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [queued]);
+  useEffect(() => {
+    if (queued && left <= 0 && !sentRef.current) {
+      sentRef.current = true;
+      decideRef.current('sent');
+    }
+  }, [queued, left]);
+
+  const text: Record<string, string> = {
+    done: `Đã xóa${target ? ` ${target}` : ''}. Bark đã chụp lại trước khi xóa.`,
+    undone: `Đã hoàn tác: ${target ?? 'dữ liệu'} được trả lại như cũ.`,
+    queued: `Đang gửi thư${target ? ` tới ${target}` : ''}…`,
+    sent: `Đã gửi thư${target ? ` tới ${target}` : ''}.`,
+    cancelled: 'Đã hủy, thư không được gửi.',
+  };
+  const action2 =
+    action.status === 'done'
+      ? { label: 'Hoàn tác', next: 'undone' as const }
+      : queued
+        ? { label: `Hủy · ${left}s`, next: 'cancelled' as const }
+        : null;
+
+  return (
+    <div
+      role="status"
+      className="animate-enter mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-draft-line bg-draft-paper px-3 py-2 text-sm text-draft-ink"
+    >
+      <Icon className="size-4 shrink-0 text-draft-muted" />
+      <span className="min-w-0 flex-1">{text[action.status] ?? action.title}</span>
+      {action2 && (
+        <button
+          type="button"
+          onClick={() => onDecide(action2.next)}
+          className="flex items-center gap-1 rounded-full border border-draft-line px-3 py-1 font-draft-mono text-xs transition-colors hover:bg-draft-ink/5"
+        >
+          <RotateCcw className="size-3" /> {action2.label}
+        </button>
+      )}
+      <span className="w-full font-draft-mono text-[10px] text-draft-subtle">
+        Không cần duyệt vì việc này quay lại được (mô phỏng, không có gì bị xóa hay gửi thật).
+      </span>
+    </div>
+  );
+}
+
+function AskCard({ action, onDecide }: { action: PendingAction; onDecide: Decide }) {
   const [confirming, setConfirming] = useState(false);
   const ref = useRef<HTMLElement>(null);
   const Icon = ICON[action.kind];

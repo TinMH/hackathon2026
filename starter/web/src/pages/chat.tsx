@@ -9,7 +9,7 @@ import { Composer } from '@/features/chat/Composer';
 import { AssistantMessage, UserMessage } from '@/features/chat/Messages';
 import { detectAction, type ActionStatus, type PendingAction } from '@/features/chat/actions';
 import { passGateway } from '@/features/chat/gateway';
-import { HELD_SYSTEM_NOTE, heldNote, simulateModel } from '@/features/chat/reply';
+import { HELD_SYSTEM_NOTE, doneNote, heldNote, simulateModel } from '@/features/chat/reply';
 import { uid, useConversations, type AssistantMsg, type Conversation, type UserMsg } from '@/features/chat/store';
 import { HarnessPanel, type HarnessTab } from '@/features/harness/HarnessPanel';
 import { getHarnessDef, getProvider } from '@/features/harness/catalog';
@@ -108,7 +108,13 @@ export default function ChatPage() {
   // Trả lời một lượt: có mô hình thật thì stream thật, lỗi hay chưa cấu hình thì quay về mô phỏng (demo không bao giờ chết).
   const respond = (convId: string, replyId: string, userMsg: UserMsg, history: Conversation['messages'], action?: PendingAction) => {
     const base = simulateModel(userMsg.text, userMsg.gateway, Boolean(userMsg.attachment));
-    const simulated = action ? `${heldNote(action.title, action.cls === 'irreversible')}\n\n${base}` : base;
+    const simulated = !action ? base : action.mode === 'auto' ? doneNote(action) : `${heldNote(action.title, action.cls === 'irreversible')}\n\n${base}`;
+    // Việc làm luôn (quay lại được): chính Bark thực hiện và xác nhận, không cần hỏi mô hình.
+    if (action?.mode === 'auto') {
+      play(convId, replyId, simulated);
+      update(convId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === replyId && m.role === 'assistant' ? { ...m, model: 'Bark' } : m)) }));
+      return;
+    }
     const notReady = isSimulated(harness) ? 'mo-phong' : providerReady(harness);
     if (notReady) {
       if (notReady !== 'mo-phong') toast.warning(`${notReady} Đang trả lời bằng chế độ mô phỏng.`);
@@ -119,7 +125,11 @@ export default function ChatPage() {
     // Mô hình chỉ thấy bản đã qua cổng: tin nhắn đã che, câu trả lời thô còn nhãn.
     const turns: ChatTurn[] = [
       ...history.map((m): ChatTurn => (m.role === 'user' ? { role: 'user', content: m.gateway.modelText } : { role: 'assistant', content: m.raw })),
-      { role: 'user', content: userMsg.gateway.modelText },
+      {
+        role: 'user',
+        // Ghi chú của Bark đi kèm ngay trong lượt này (mạnh hơn system với harness có prompt riêng như Kilo).
+        content: action ? `${userMsg.gateway.modelText}\n\n[Ghi chú của Bark: ${HELD_SYSTEM_NOTE}]` : userMsg.gateway.modelText,
+      },
     ];
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -207,8 +217,13 @@ export default function ChatPage() {
       ...c,
       messages: c.messages.map((m) => (m.id === msgId && m.role === 'assistant' && m.action ? { ...m, action: { ...m.action, status, decidedAt: Date.now() } } : m)),
     }));
-    if (status === 'approved') toast.success('Đã cho phép (mô phỏng): trong bản thật, Egress gửi lại đúng request đã giữ.');
-    else toast('Đã chặn. Không có gì rời máy.');
+    const msg: Partial<Record<typeof status, string>> = {
+      approved: 'Đã cho phép (mô phỏng): trong bản thật, Egress gửi lại đúng request đã giữ.',
+      denied: 'Đã chặn. Không có gì rời máy.',
+      undone: 'Đã hoàn tác, dữ liệu trở lại như cũ.',
+      cancelled: 'Đã hủy, thư không được gửi.',
+    };
+    if (msg[status]) (status === 'approved' ? toast.success : toast)(msg[status]);
   };
 
   const newChat = () => {
