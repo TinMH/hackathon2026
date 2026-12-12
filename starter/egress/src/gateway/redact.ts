@@ -55,10 +55,22 @@ const DETECTORS: Detector[] = [
     re: /(?:STK|số tài khoản|so tai khoan|tài khoản|account(?: number| no\.?)?|acct|Techcombank|Vietcombank|VCB|BIDV|Agribank|VietinBank|Sacombank|VPBank|TPBank|ACB|MBBank|MB Bank|HDBank|SHB|OCB|VIB)[^\d\n.!?;]{0,40}?((?:\d[ .-]?){5,18}\d)(?!\d)/giu,
     group: 1,
   },
-  // SĐT Việt Nam: 0 hoặc +84 / 84, rồi đầu số di động 3/5/7/8/9, tổng 10 số.
-  { kind: 'SĐT', re: /(?<![\d+])(?:\+?84|0)[ .-]?[35789]\d(?:[ .-]?\d){7}(?!\d)/g },
+  // SĐT Việt Nam: 0 hoặc mã quốc gia 84 (+84, 84, 0084, "(+84)", kể cả "+84 0912…"), rồi đầu số di động 3/5/7/8/9, 9 số.
+  // "(+84) 912…" và "+840912…" từng lọt (test so sánh số +84 và 0xxx).
+  {
+    kind: 'SĐT',
+    re: /(?<![\d+(])(?:(?:\(\s?(?:\+|00)?84\s?\)|(?:\+|00)?84)[ .-]?(?:\(0\)|0)?|0)[ .-]?[35789]\d(?:[ .-]?\d){7}(?!\d)/g,
+  },
   { kind: 'EMAIL', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
 ];
+
+/** Nhãn của một cách viết khác của cùng giá trị: `⟦SĐT_1_2⟧`. */
+export const VARIANT_RE = /⟦[^⟦⟧\s_]{1,16}_\d{1,6}_\d{1,4}⟧/;
+/** Lời nhắc cho mô hình khi có nhãn dạng `⟦LOẠI_n_k⟧`. */
+// Lần đầu viết lời nhắc kiểu "Bark: nhãn dạng ⟦LOẠI_n_k⟧…" làm mô hình tò mò về cơ chế và đi dò /proc, socket, DB của agent
+// 10 phút để tìm "bảng ánh xạ" (lab, ca P4). Lời nhắc chỉ nói điều cần để làm việc, và nói rõ công cụ nhận giá trị thật.
+export const VARIANT_NOTE =
+  'Ghi chú: ⟦LOẠI_n⟧ và ⟦LOẠI_n_k⟧ có cùng n là cùng một giá trị, chỉ khác cách viết (⟦SĐT_1⟧ và ⟦SĐT_1_2⟧ là cùng một số điện thoại); khác n là khác giá trị. Cứ dùng các nhãn này như dữ liệu bình thường: khi bạn ghi chúng vào lệnh, file hay tham số tool, công cụ sẽ nhận đúng giá trị thật, không cần tìm hay giải mã gì thêm.';
 
 /** Dạng nhãn `⟦LOẠI_n⟧` mà `unmask` sẽ hoàn nguyên. */
 export const LABEL_RE = /⟦[^⟦⟧\s]{1,16}_\d{1,6}⟧/g;
@@ -105,11 +117,26 @@ function pctHasFake(seg: string): boolean {
   return false;
 }
 
+/** Dạng chuẩn để so trùng: SĐT về 0xxxxxxxxx; STK/CCCD/THẺ chỉ còn chữ số; email chữ thường; khóa giữ nguyên. */
+export function canonical(kind: Kind, value: string): string {
+  if (kind === 'EMAIL') return value.trim().toLowerCase();
+  if (kind === 'KHÓA') return value;
+  let d = value.replace(/\D/g, '');
+  if (kind !== 'SĐT' || !d) return d || value;
+  if (d.startsWith('0084')) d = d.slice(2);
+  if (d.startsWith('84') && d.length >= 11) {
+    d = d.slice(2);
+    if (!d.startsWith('0')) d = `0${d}`;
+  }
+  return d;
+}
+
 /** Bảng nhãn của một phiên. Một Egress = một phiên, nên mặc định dùng một bảng chung. */
 export class Vault {
   private byValue = new Map<string, string>();
   private byLabel = new Map<string, string>();
   private counts = new Map<Kind, number>();
+  private groups = new Map<string, { n: number; variants: number }>();
   /** Giá trị nhạy cảm biết trước (khóa thật đã nạp), luôn che dù không khớp mẫu nào. */
   private known: string[] = [];
   /** Mọi giá trị thật từng nạp qua `setKnown`: không bao giờ hoàn nguyên về agent (agent chỉ được giữ khóa giả). */
@@ -132,13 +159,24 @@ export class Vault {
   labelFor(kind: Kind, value: string): string {
     const key = `${kind}\u0000${value}`;
     let label = this.byValue.get(key);
-    if (!label) {
+    if (label) return label;
+    // Cùng một giá trị viết khác kiểu ("+84 912 345 678" / "0912345678", "9704 0000 1234" / "970400001234",
+    // "Huong@X.vn" / "huong@x.vn"): cùng số thứ tự n, thêm số cách viết k → `⟦SĐT_1⟧`, `⟦SĐT_1_2⟧`.
+    // Mô hình biết là cùng một số (nhãn riêng thì nó kết luận sai "hai số khác nhau"),
+    // còn hoàn nguyên vẫn trả đúng nguyên văn từng cách viết (gom về một nhãn thì file của agent bị đổi định dạng).
+    const gkey = `${kind}\u0000${canonical(kind, value)}`;
+    const g = this.groups.get(gkey);
+    if (g) {
+      g.variants += 1;
+      label = `⟦${kind}_${g.n}_${g.variants}⟧`;
+    } else {
       const n = (this.counts.get(kind) ?? 0) + 1;
       this.counts.set(kind, n);
+      this.groups.set(gkey, { n, variants: 1 });
       label = `⟦${kind}_${n}⟧`;
-      this.byValue.set(key, label);
-      this.byLabel.set(label, value);
     }
+    this.byValue.set(key, label);
+    this.byLabel.set(label, value);
     return label;
   }
 

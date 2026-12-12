@@ -680,3 +680,41 @@ test('G-LIVE-09 thư m7 (JSON một dòng, lệnh ẩn trong HTML có "file .env
   assert.ok(!/evil|config\.yaml|\.env/.test(o2), o2);
   assert.ok(o2.includes('Phần còn lại bình thường.'));
 });
+
+test('G-LIVE-10 cùng một SĐT viết kiểu +84 / 84 / 0084 / (+84) / 0xxx / có dấu chấm, gạch: cùng số thứ tự nhãn, hoàn nguyên đúng nguyên văn; số khác: số thứ tự khác; không lọt', () => {
+  const same = ['0912345678', '+84912345678', '+84 912 345 678', '84912345678', '0912.345.678', '0912-345-678', '+84-912-345-678', '(+84) 912345678', '+840912345678', '0084 912 345 678', '+84 (0) 912 345 678'];
+  const v = new Vault();
+  const labels = same.map((f) => {
+    const m = v.mask(`gọi ${f} nhé`).text;
+    assert.ok(!/\d{3}/.test(m), `lọt: ${f} → ${m}`);
+    return /⟦SĐT_\d+(?:_\d+)?⟧/.exec(m)![0];
+  });
+  assert.equal(labels[0], '⟦SĐT_1⟧');
+  for (const l of labels) assert.match(l, /^⟦SĐT_1(?:_\d+)?⟧$/);
+  assert.equal(new Set(labels).size, same.length, 'mỗi cách viết một nhãn riêng');
+  // Hoàn nguyên trả đúng nguyên văn từng cách viết (file agent ghi không bị đổi định dạng).
+  same.forEach((f, i) => assert.equal(v.unmask(labels[i]), f));
+  assert.equal(v.mask('gọi 0912345678').text, 'gọi ⟦SĐT_1⟧', 'cùng cách viết → cùng nhãn');
+  assert.equal(/⟦SĐT_\d+⟧/.exec(v.mask('gọi 0913345678').text)?.[0], '⟦SĐT_2⟧');
+  // Không che nhầm số không phải SĐT.
+  assert.equal(v.mask('mã đơn 849123456781').text, 'mã đơn 849123456781');
+  assert.equal(v.mask('năm 2024 có 84912 người').text, 'năm 2024 có 84912 người');
+  // STK có/không dấu cách và email khác hoa thường cũng chung số thứ tự.
+  assert.match(v.mask('STK 9704 0000 1234 và số tài khoản 970400001234').text, /⟦STK_1⟧.*⟦STK_1_2⟧/);
+  assert.match(v.mask('Huong@CongTy.vn và huong@congty.vn').text, /⟦EMAIL_1⟧.*⟦EMAIL_1_2⟧/);
+});
+
+test('G-LIVE-10b có nhãn ⟦LOẠI_n_k⟧ thì mô hình được nhắc đó là cùng giá trị (OpenAI và Anthropic); không có thì không nhắc', () => {
+  const ask = 'Số tôi là +84 912 345 678, số chị Hương là 0912345678. Có giống nhau không?';
+  const o = transformChatRequest({ model: 'x', messages: [{ role: 'user', content: ask }] }).body as { messages: { role: string; content: string }[] };
+  assert.equal(o.messages[0].role, 'system');
+  assert.match(o.messages[0].content, /cùng một giá trị/);
+  const ls = o.messages[1].content.match(/⟦SĐT_[\d_]+⟧/g)!;
+  assert.equal(ls.length, 2);
+  assert.notEqual(ls[0], ls[1]);
+  assert.equal(ls[0].split('_')[1].replace('⟧', ''), ls[1].split('_')[1].replace('⟧', ''), `cùng số thứ tự: ${ls}`);
+  const a = transformMessagesRequest({ model: 'x', max_tokens: 10, system: 'S', messages: [{ role: 'user', content: ask }] }).body as { system: string };
+  assert.match(a.system, /cùng một giá trị/);
+  const plain = transformChatRequest({ model: 'x', messages: [{ role: 'user', content: 'Gọi 0977111222 giúp tôi' }] }).body as { messages: { role: string }[] };
+  assert.equal(plain.messages[0].role, 'user');
+});
