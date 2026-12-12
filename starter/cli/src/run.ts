@@ -14,7 +14,7 @@ import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
 import { controlClient } from './control-client.js';
 import { createGuardVolume, existingGuards, newGuardFiles } from './guard.js';
 import { reportFileChanges } from './filediff.js';
-import { BARK_HOME, createWorkVolume, rollback as removeRun, UNPACK_IMAGE } from './volume.js';
+import { BARK_HOME, barkWorkspaceError, createWorkVolume, rollback as removeRun, UNPACK_IMAGE } from './volume.js';
 
 export const FALLBACK_IMAGE = 'alpine:3.20';
 const STARTER = path.resolve(import.meta.dirname, '../..');
@@ -177,6 +177,11 @@ export async function runSession(cmd: RunCommand): Promise<number> {
 
   // 2. Đăng ký phiên với Control
   const workspace = cmd.workspace ? path.resolve(cmd.workspace) : undefined;
+  const barkErr = workspace && barkWorkspaceError(workspace);
+  if (barkErr) {
+    log(`Bark: ${barkErr}`);
+    return 1;
+  }
   const control = await controlClient();
   const created = await control.createRun({ profile: cmd.profile, workspace: workspace ?? '', backend: 'docker' });
   const runId = created?.id ?? newRunId();

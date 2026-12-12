@@ -9,15 +9,15 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readlink, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { names } from './docker.js';
 
-/** Thư mục không chép vào bản sao. */
-export const EXCLUDES = ['node_modules', '.venv', 'dist'];
+/** Tên không chép vào bản sao, ở mọi cấp. `.bark` giữ khóa thật và token: agent không bao giờ được thấy (#119). */
+export const EXCLUDES = ['node_modules', '.venv', 'dist', '.bark'];
 
 /** Image nhỏ dùng để bung tar vào volume. */
 export const UNPACK_IMAGE = 'alpine:3.20';
@@ -26,6 +26,39 @@ export const UNPACK_IMAGE = 'alpine:3.20';
 export const BARK_HOME = process.env.BARK_HOME ?? path.resolve(import.meta.dirname, '../../.bark');
 
 export type Baseline = Record<string, string>;
+
+/** Đường dẫn thật: đi theo symlink/junction để không lách được bằng liên kết. Chưa có thì giữ path.resolve. */
+function real(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** `child` là `parent` hoặc nằm bên trong `parent`. */
+function within(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Câu báo lỗi nếu thư mục làm việc không an toàn với `.bark`; hợp lệ thì null:
+ * - là `.bark`, nằm trong `.bark`, hoặc nằm trong BARK_HOME (so theo đường dẫn thật);
+ * - chứa BARK_HOME mà BARK_HOME không tên `.bark` (EXCLUDES không bỏ được, khóa thật sẽ bị chép).
+ */
+export function barkWorkspaceError(dir: string): string | null {
+  const abs = real(dir);
+  const home = real(BARK_HOME);
+  const fold = (s: string) => (process.platform === 'win32' ? s.toLowerCase() : s);
+  if (within(home, abs) || abs.split(/[\\/]/).some((seg) => fold(seg) === '.bark')) {
+    return `Thư mục làm việc ${abs} là .bark hoặc nằm trong .bark (nơi giữ khóa thật và token). Hãy chọn thư mục khác.`;
+  }
+  if (within(abs, home) && fold(path.basename(home)) !== '.bark') {
+    return `Thư mục làm việc ${abs} chứa BARK_HOME (${home}), nơi giữ khóa thật và token. Hãy chọn thư mục khác hoặc đặt BARK_HOME tên .bark.`;
+  }
+  return null;
+}
 
 export interface CreateResult {
   volume: string;
@@ -82,16 +115,16 @@ function entryHeader(rel: string, type: '0' | '2' | '5', size: number, mode: num
   return out;
 }
 
-/** Luồng tar của `src` (hoặc chỉ các đường dẫn `only`), bỏ thư mục trong `excludes`. */
+/** Luồng tar của `src` (hoặc chỉ các đường dẫn `only`), bỏ mọi mục có tên trong `excludes` ở bất kỳ cấp nào. */
 async function* tarStream(src: string, only: string[] | undefined, excludes: string[]): AsyncGenerator<Buffer> {
   async function* entry(rel: string): AsyncGenerator<Buffer> {
+    if (rel.split('/').some((seg) => excludes.includes(seg))) return;
     const abs = path.join(src, ...rel.split('/'));
     const st = await lstat(abs);
     const mtime = Math.floor(st.mtimeMs / 1000);
     if (st.isSymbolicLink()) {
       yield* entryHeader(rel, '2', 0, 0o777, mtime, await readlink(abs));
     } else if (st.isDirectory()) {
-      if (excludes.includes(path.basename(abs))) return;
       yield* entryHeader(rel, '5', 0, 0o755, mtime);
       const names = (await readdir(abs)).sort();
       for (const n of names) yield* entry(`${rel}/${n}`);
@@ -139,8 +172,9 @@ export async function hashTree(root: string, excludes: string[] = EXCLUDES): Pro
     for (const e of entries) {
       const abs = path.join(dir, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
+      if (excludes.includes(e.name)) continue;
       if (e.isDirectory()) {
-        if (!excludes.includes(e.name)) await walk(abs, r);
+        await walk(abs, r);
       } else if (e.isFile()) {
         result[r] = await hashFile(abs);
       }
@@ -168,6 +202,8 @@ export async function volumeExists(name: string): Promise<boolean> {
 export async function createWorkVolume(prefix: string, runId: string, srcDir: string): Promise<CreateResult> {
   const { workVolume } = names(prefix, runId);
   const src = path.resolve(srcDir);
+  const barkErr = barkWorkspaceError(src);
+  if (barkErr) throw new Error(barkErr);
   if (!(await stat(src)).isDirectory()) throw new Error(`Không phải thư mục: ${src}`);
   if (await volumeExists(workVolume)) throw new Error(`Volume ${workVolume} đã có. Dùng mã phiên khác hoặc quay lại phiên cũ trước.`);
 
