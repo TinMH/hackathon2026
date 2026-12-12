@@ -220,12 +220,18 @@ export async function pipeTarIntoVolume(src: string, volume: string, only?: stri
   }
 }
 
-/** Quay lại: bỏ container agent (nếu còn) và mọi volume bản sao của phiên. Không đụng phiên khác. */
+/** Quay lại: bỏ container agent và Egress (nếu còn) cùng mọi volume của phiên. Không đụng phiên khác. */
 export async function rollback(prefix: string, runId: string): Promise<string[]> {
   const n = names(prefix, runId);
-  await run('docker', ['rm', '-f', n.container], { quiet: true });
   const removed: string[] = [];
-  for (const vol of [n.workVolume, guardVolume(prefix, runId)]) {
+  for (const c of [n.container, n.egressContainer]) {
+    // `docker rm -f` không báo lỗi khi container không có, nên kiểm trước để danh sách in ra đúng.
+    if ((await run('docker', ['container', 'inspect', c], { quiet: true })).code !== 0) continue;
+    const r = await run('docker', ['rm', '-f', c]);
+    if (r.code !== 0) throw new Error(`Không xóa được container ${c}`);
+    removed.push(c);
+  }
+  for (const vol of [n.workVolume, guardVolume(prefix, runId), n.sockVolume]) {
     if (await volumeExists(vol)) {
       const r = await run('docker', ['volume', 'rm', vol]);
       if (r.code !== 0) throw new Error(`Không xóa được volume ${vol}`);
