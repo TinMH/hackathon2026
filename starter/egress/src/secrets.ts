@@ -81,19 +81,122 @@ const entryFor = (name: string) => real.find((s) => s.name.toUpperCase() === nam
 
 // ---------- Dò khóa trong request ----------
 
-/** Mọi chỗ agent có thể giấu khóa: đường dẫn, header, body; thêm bản đã giải mã %xx và `+`. */
-function surfaces(req: ProxyRequest): string[] {
-  const raw = [req.path, ...Object.values(req.headers), req.body.toString('utf8')];
-  const out = [...raw];
-  for (const s of raw) {
+/** Bằng giới hạn body của proxy (`proxy.ts` MAX_BODY): body lớn hơn thì không kiểm, chặn luôn. */
+const SCAN_MAX = 10 * 1024 * 1024;
+/** Đoạn base64 hoặc base64url ngắn nhất cần giải. */
+const B64_MIN = 16;
+/** Giải tối đa 3 lớp base64 lồng nhau. */
+const B64_LAYERS = 3;
+
+/** Ký tự của base64 và base64url (`A-Z a-z 0-9 + / - _`), tra theo mã ASCII. */
+const B64_CHAR = new Uint8Array(128);
+for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_') B64_CHAR[c.charCodeAt(0)] = 1;
+
+/**
+ * Mọi đoạn base64 liền từ 16 ký tự, ở bất cứ vị trí nào (#96). Quét tuyến tính, không dùng regex:
+ * regex `{16,}` tràn ngăn xếp với đoạn liền vài MB, còn chặn độ dài thì có thể cắt đôi khóa ở chỗ nối.
+ */
+function* base64Runs(s: string): Generator<string> {
+  let start = -1;
+  for (let i = 0; i <= s.length; i++) {
+    const c = i < s.length ? s.charCodeAt(i) : 0;
+    if (c < 128 && B64_CHAR[c]) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      if (i - start >= B64_MIN) yield s.slice(start, i);
+      start = -1;
+    }
+  }
+}
+
+/** Toàn ký tự ASCII in được? Base64 lồng luôn như vậy; rác thì không, nên không giải tiếp lớp sau. */
+function isPrintableAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c < 0x20 || c > 0x7e) && c !== 9 && c !== 10 && c !== 13) return false;
+  }
+  return true;
+}
+
+/** Request không kiểm hết được (body quá lớn, JSON lồng quá sâu, lỗi khi quét): coi như rò, chặn (fail-closed). */
+class Uninspectable extends Error {}
+
+/** Mọi chuỗi (giá trị và tên trường) trong một giá trị JSON. Duyệt bằng stack, không đệ quy, nên lồng sâu không tràn stack. */
+function jsonStrings(root: unknown): string[] {
+  const out: string[] = [];
+  const stack: unknown[] = [root];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) for (const x of v) stack.push(x); // không dùng spread: mảng rất dài làm tràn đối số
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        out.push(k);
+        stack.push(x);
+      }
+    }
+  }
+  return out;
+}
+
+/** Bản gốc cùng các bản đã giải %xx: giữ `+` (base64 trong query) và đổi `+` thành dấu cách (form). */
+function percentVariants(s: string): Iterable<string> {
+  if (!s.includes('%') && !s.includes('+')) return [s]; // đa số chuỗi: không có gì để giải
+  const out = new Set([s]);
+  for (const t of [s, s.replace(/\+/g, ' ')]) {
     try {
-      const d = decodeURIComponent(s.replace(/\+/g, ' '));
-      if (d !== s) out.push(d);
+      out.add(decodeURIComponent(t));
     } catch {
       /* chuỗi % hỏng: bỏ qua, bản gốc vẫn được quét */
     }
   }
   return out;
+}
+
+/**
+ * Giải mọi đoạn base64 trong `text`, kể cả đoạn bị xuống dòng (quét thêm bản bỏ hết khoảng trắng).
+ * Mỗi đoạn thử 4 điểm bắt đầu, vì chữ thường dính liền phía trước (`tokenQkFOS1...`) làm lệch nhóm 4 ký tự.
+ */
+function scanBase64(text: string, visit: (s: string) => void, layer = 1): void {
+  const squeezed = text.replace(/\s+/g, '');
+  const variants = squeezed === text ? [text] : [text, squeezed];
+  for (const v of variants) {
+    for (const run of base64Runs(v)) {
+      for (let k = 0; k < 4 && run.length - k >= B64_MIN; k++) {
+        const d = Buffer.from(run.slice(k), 'base64').toString('utf8'); // Node nhận cả base64url
+        visit(d);
+        if (layer < B64_LAYERS && isPrintableAscii(d)) scanBase64(d, visit, layer + 1);
+      }
+    }
+  }
+}
+
+/**
+ * Gọi `visit` trên mọi chỗ agent có thể giấu khóa: đường dẫn và query, header, body, chuỗi trong body JSON;
+ * với mỗi chỗ có thêm bản đã giải %xx và bản giải base64 (tối đa 3 lớp).
+ */
+function forEachSurface(req: ProxyRequest, visit: (s: string) => void): void {
+  if (req.body.length > SCAN_MAX) throw new Uninspectable();
+  const bodyText = req.body.toString('utf8');
+  const base = [req.path, ...Object.values(req.headers), bodyText];
+  if (/^\s*[[{"]/.test(bodyText)) {
+    let parsed: unknown;
+    let isJson = true;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw new Uninspectable();
+      isJson = false; // không phải JSON: body vẫn được quét như chữ
+    }
+    // Không dùng spread: JSON có hàng trăm nghìn chuỗi làm tràn đối số.
+    if (isJson) for (const s of jsonStrings(parsed)) base.push(s);
+  }
+  for (const s of base) {
+    for (const v of percentVariants(s)) {
+      visit(v);
+      scanBase64(v, visit);
+    }
+  }
 }
 
 export type Leak = { name: string; friendly: string };
@@ -110,25 +213,37 @@ export const friendlyName = (name: string) => FRIENDLY[name.toUpperCase()] ?? `k
  * - Khóa giả của khóa X tới host ngoài `X.hosts` → rò.
  * - Chuỗi có tiền tố `bark_fake_` nhưng sai định dạng (agent cắt, sửa) tới host không nhận khóa nào → rò.
  * - Khóa thật xuất hiện ở bất cứ đâu ngoài host của nó → rò.
+ * - Request không kiểm hết được (body quá lớn, JSON lồng quá sâu) → coi như rò.
  */
 export async function findLeaks(req: ProxyRequest): Promise<Leak[]> {
   await ensureLoaded();
   const leaks = new Map<string, Leak>();
-  for (const text of surfaces(req)) {
+  let mangled = false;
+  const check = (text: string) => {
     for (const m of text.matchAll(FAKE_RE)) {
       const name = m[1];
       const entry = entryFor(name);
       if (!entry || !entry.hosts.includes(req.host)) leaks.set(name, { name, friendly: friendlyName(name) });
     }
     if (FAKE_PREFIX_RE.test(text) && !FAKE_ONE_RE.test(text) && !real.some((s) => s.hosts.includes(req.host))) {
-      leaks.set('?', { name: '?', friendly: 'một khóa' });
+      mangled = true;
     }
     for (const s of real) {
       if (s.value.length >= 8 && text.includes(s.value) && !s.hosts.includes(req.host)) {
         leaks.set(s.name, { name: s.name, friendly: friendlyName(s.name) });
       }
     }
+  };
+  try {
+    forEachSurface(req, check);
+  } catch (err) {
+    // Lỗi bất kỳ khi quét (kể cả RangeError) cũng chặn có lý do 🔴, không để proxy trả 500 mà không ai thấy.
+    if (!(err instanceof Uninspectable)) console.error('[egress] lỗi khi dò khóa, chặn request:', (err as Error).message);
+    leaks.set('?', { name: '?', friendly: 'dữ liệu quá lớn hoặc quá phức tạp để Bark kiểm tra' });
   }
+  // Mẩu khóa bị cắt chỉ báo khi không tìm ra khóa nào có tên: base64 xuống dòng giải từng dòng
+  // cũng ra mẩu cắt dở của chính khóa đã bắt được, không nên báo thừa "một khóa".
+  if (mangled && !leaks.size) leaks.set('?', { name: '?', friendly: 'một khóa' });
   return [...leaks.values()];
 }
 
