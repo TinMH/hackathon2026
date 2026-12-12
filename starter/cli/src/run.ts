@@ -139,7 +139,29 @@ export function finishLines(o: {
   reviewUrl?: string;
 }): { lines: string[]; exit: number } {
   if (o.status === 'rolled_back') {
-    const blocked = o.effects?.filter((e) => e.status === 'blocked').length ?? 0;
+    const effects = o.effects ?? [];
+    const blocked = effects.filter((e) => e.status === 'blocked').length;
+    const sent = effects.filter((e) => e.status === 'sent');
+    const approved = effects.filter((e) => e.status === 'approved');
+    const leaked = [...sent, ...approved];
+    if (leaked.length > 0) {
+      const details = leaked.map((e) => e.summary?.trim()).filter((s): s is string => Boolean(s));
+      const verb =
+        sent.length > 0 && approved.length > 0
+          ? 'đã được gửi đi hoặc đang chờ gửi và không thu hồi được'
+          : sent.length > 0
+            ? 'đã được gửi đi và không thu hồi được'
+            : 'đã được cho phép (đang chờ gửi) và có thể không thu hồi được';
+      return {
+        lines: [
+          '■ Đã quay lại bản sao file như cũ.',
+          `  ⚠ ${leaked.length} việc đã cho phép ${verb}${details.length ? `: ${details.join('; ')}` : '.'}`,
+          ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm.`] : []),
+          ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
+        ],
+        exit: 0,
+      };
+    }
     return {
       lines: [
         '■ Đã quay lại như cũ. Máy thật không bị đụng tới.',
