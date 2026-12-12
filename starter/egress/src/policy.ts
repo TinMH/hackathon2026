@@ -178,8 +178,11 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
   if (req.host !== 'mock-mail' || c.method !== 'GET' || !m) return undefined;
   return (status, body) => {
     if (status < 200 || status >= 300) return;
-    const msgId = (displayBody(body) as { id?: string } | undefined)?.id ?? m[1];
-    const contentRef = `mail:${msgId}`;
+    // Đúng hợp đồng: "mock-mail:/messages/m7". Control cắt tiền tố rồi gọi thẳng đường dẫn này tới mock-mail,
+    // nên id lấy từ body phải mã hóa; m[1] đã là một đoạn đường dẫn (không có "/").
+    const bodyId = (displayBody(body) as { id?: unknown } | undefined)?.id;
+    const segment = typeof bodyId === 'string' && bodyId ? encodeURIComponent(bodyId) : m[1];
+    const contentRef = `mock-mail:/messages/${segment}`;
     if (session.sources.some((s) => s.contentRef === contentRef)) return;
     const mail = (displayBody(body) ?? {}) as { from?: string; subject?: string };
     const p: Provenance = {
