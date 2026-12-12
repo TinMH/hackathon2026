@@ -55,10 +55,13 @@ export function createDockerSandboxControl(
 ): SandboxControl {
   const resolvePrefix = () => assertSafeId(prefix ?? (process.env.BARK_PREFIX || 'bark'), 'BARK_PREFIX');
   const containerName = (runId: string) => `${resolvePrefix()}-${assertSafeId(runId, 'runId')}-agent`;
+  // Tên giống cli/src/docker.ts: Egress của phiên là `<prefix>-egress-<runId>`.
+  const egressName = (runId: string) => `${resolvePrefix()}-egress-${assertSafeId(runId, 'runId')}`;
   const volumeNames = (runId: string) => {
     const safePrefix = resolvePrefix();
     const id = assertSafeId(runId, 'runId');
-    return [`${safePrefix}-${id}-work`, `${safePrefix}-${id}-guard`];
+    // -sock xóa sau cùng, khi cả agent lẫn Egress đã bị gỡ nên không còn ai dùng.
+    return [`${safePrefix}-${id}-work`, `${safePrefix}-${id}-guard`, `${safePrefix}-${id}-sock`];
   };
 
   return {
@@ -86,11 +89,13 @@ export function createDockerSandboxControl(
     },
 
     async rollback(runId: string): Promise<void> {
-      const container = containerName(runId);
-      try {
-        await runDocker(['rm', '-f', container]);
-      } catch (err) {
-        if (!isNotFoundError(err)) throw err;
+      // Bỏ agent trước rồi tới Egress (#79), giống `bark rollback` (#68).
+      for (const container of [containerName(runId), egressName(runId)]) {
+        try {
+          await runDocker(['rm', '-f', container]);
+        } catch (err) {
+          if (!isNotFoundError(err)) throw err;
+        }
       }
 
       for (const vol of volumeNames(runId)) {

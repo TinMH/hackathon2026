@@ -3,7 +3,7 @@ import test from 'node:test';
 import { HttpError } from '../lib/http.js';
 import { createDockerSandboxControl } from './sandbox.js';
 
-test('rollback removes container and -work/-guard volumes only (never -sock)', async () => {
+test('rollback removes agent and Egress containers, then -work/-guard/-sock volumes', async () => {
   const calls: string[][] = [];
   const ctrl = createDockerSandboxControl('c1', async (args) => {
     calls.push(args);
@@ -13,8 +13,10 @@ test('rollback removes container and -work/-guard volumes only (never -sock)', a
 
   assert.deepEqual(calls, [
     ['rm', '-f', 'c1-r-demo-agent'],
+    ['rm', '-f', 'c1-egress-r-demo'],
     ['volume', 'rm', '-f', 'c1-r-demo-work'],
     ['volume', 'rm', '-f', 'c1-r-demo-guard'],
+    ['volume', 'rm', '-f', 'c1-r-demo-sock'],
   ]);
 });
 
