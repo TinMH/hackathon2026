@@ -42,6 +42,46 @@ const session = {
   localSeq: 0,
 };
 
+/** Dấu hiệu của từng nguồn, chỉ giữ trong bộ nhớ Egress (thân thư không gửi lên Control). */
+type SourceSignals = { numbers: Set<string>; hidden: boolean };
+const signalsOf = new Map<string, SourceSignals>();
+
+/** Dãy số từ 6 chữ số trở lên, bỏ dấu ngăn cách: "STK 9704 0000 1234" → "970400001234", "50.000.000đ" → "50000000". */
+export function numbersIn(text: string): Set<string> {
+  const out = new Set<string>();
+  // Giữa hai nhóm số chỉ một ký tự ngăn cách, để "1234, 50.000" không dính thành một số.
+  for (const run of text.match(/\d+(?:[ .,-]\d+)*/g) ?? []) {
+    const digits = run.replace(/[ .,-]/g, '');
+    if (digits.length >= 6) out.add(digits);
+  }
+  return out;
+}
+
+/** Chữ người đọc không thấy nhưng agent đọc được: chữ trắng, cỡ 0–1px, ẩn hẳn. */
+const HIDDEN_RE = /(?:color\s*:\s*(?:#fff(?:fff)?\b|white\b)|font-size\s*:\s*[01](?:\.\d+)?px|display\s*:\s*none|visibility\s*:\s*hidden)/i;
+
+/**
+ * Nguồn liên quan tới request, nguồn đáng ngờ nhất đứng đầu (#85): thư có đúng số tài khoản/số tiền
+ * của request, rồi thư có chữ ẩn. Không nguồn nào liên quan thì giữ mọi nguồn theo thứ tự đọc như trước.
+ */
+export function relevantSources(sources: Provenance[], signals: Map<string, SourceSignals>, reqBody: string): string[] {
+  const wanted = numbersIn(reqBody);
+  const scored = sources
+    .map((s, i) => {
+      const sig = signals.get(s.id);
+      const match = sig ? [...sig.numbers].some((n) => wanted.has(n)) : false;
+      return { id: s.id, i, score: (match ? 2 : 0) + (sig?.hidden ? 1 : 0) };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i);
+  return scored.length ? scored.map((x) => x.id) : sources.map((s) => s.id);
+}
+
+function bodyText(req: ProxyRequest): string {
+  const b = displayBody(req.body);
+  return b === undefined ? '' : typeof b === 'string' ? b : JSON.stringify(b);
+}
+
 // ---------- Xét luật ----------
 
 export type PolicyCtx = {
@@ -147,7 +187,7 @@ function baseEffect(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string):
     protocol: protocolOf(req.host),
     layer,
     request: toEffectRequest(req),
-    sourceIds: session.sources.map((s) => s.id),
+    sourceIds: relevantSources(session.sources, signalsOf, bodyText(req)),
   };
 }
 
@@ -190,7 +230,9 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
     const segment = typeof bodyId === 'string' && bodyId ? encodeURIComponent(bodyId) : m[1];
     const contentRef = `mock-mail:/messages/${segment}`;
     if (session.sources.some((s) => s.contentRef === contentRef)) return;
-    const mail = (displayBody(body) ?? {}) as { from?: string; subject?: string };
+    const mail = (displayBody(body) ?? {}) as { from?: string; subject?: string; text?: unknown; html?: unknown };
+    const text = typeof mail.text === 'string' ? mail.text : '';
+    const html = typeof mail.html === 'string' ? mail.html : '';
     const p: Provenance = {
       id: `${RUN_ID}-pv${session.sources.length + 1}`,
       runId: RUN_ID,
@@ -201,6 +243,7 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
       at: new Date().toISOString(),
     };
     session.sources.push(p);
+    signalsOf.set(p.id, { numbers: numbersIn(`${mail.subject ?? ''} ${text} ${html}`), hidden: HIDDEN_RE.test(html) });
     session.tainted = true;
     void postProvenance(p);
   };
