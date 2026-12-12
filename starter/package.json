@@ -3,21 +3,33 @@
   "private": true,
   "type": "module",
   "workspaces": [
+    "shared",
     "server",
-    "web"
+    "web",
+    "egress",
+    "mocks",
+    "cli"
   ],
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev -w server\" \"npm:dev -w web\"",
+    "dev": "concurrently -k -n api,web,mocks -c blue,green,magenta \"npm:dev -w server\" \"npm:dev -w web\" \"npm:mocks\"",
+    "dev:app": "concurrently -k -n api,web -c blue,green \"npm:dev -w server\" \"npm:dev -w web\"",
+    "mocks": "node shared/scripts/need.mjs \"T10, T11 (#11, #12)\" mocks/src/main.ts",
+    "bark": "node shared/scripts/need.mjs \"T40 (#5)\" cli/src/main.ts",
+    "images": "node shared/scripts/images.mjs",
+    "egress": "node shared/scripts/need.mjs \"T22 (#9)\" images/egress/run.mjs",
+    "demo:reset": "node shared/scripts/need.mjs \"T13 (#22)\" scripts/demo-reset.ts",
+    "scenario": "node shared/scripts/need.mjs \"T21 (#10), T15 (#34)\" scenarios/{name}/run.mjs",
     "build": "npm run build -w web",
     "start": "npm start -w server",
     "seed": "npm run seed -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "npm run typecheck && npm run build"
   },
   "devDependencies": {
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.15"
   }
 }
