@@ -4,14 +4,16 @@ import { FolderOpen, KeyRound, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getToken, saveToken, useHarnessList, type HarnessStatus } from './api';
 
-const KEY = 'bark.project.v1';
+const KEY = 'bark.project.v2';
+// v1 lưu harness cũ (Lệnh shell thử); lên v2 thì giữ thư mục, đổi harness sang Kilo Code.
+const OLD_KEY = 'bark.project.v1';
 
 export type ProjectState = { enabled: boolean; harness: string; workspace: string; recent: string[] };
 
 export function useProject() {
   const [state, setState] = useState<ProjectState>(() => {
     try {
-      return { enabled: false, harness: 'kilo', workspace: '', recent: [], ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+      return { enabled: false, harness: 'kilo', workspace: '', recent: [], ...(localStorage.getItem(KEY) ? JSON.parse(localStorage.getItem(KEY)!) : { ...JSON.parse(localStorage.getItem(OLD_KEY) ?? '{}'), harness: 'kilo' }) };
     } catch {
       return { enabled: false, harness: 'kilo', workspace: '', recent: [] };
     }
