@@ -178,6 +178,9 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   log(`  Khóa: ${Object.keys(fakeKeys).join(', ') || '(không có)'} → đã thay bằng khóa giả`);
 
   // 6. Chạy agent
+  // Link duyệt in ngay từ đầu: lúc Bark tạm dừng trợ lý, lệnh này còn chờ container nên chưa tới bước 7.
+  const reviewUrl = created && control.uiToken ? `http://localhost:${webPort}/review/${runId}#t=${control.uiToken}` : undefined;
+  if (reviewUrl) log(`  Trang duyệt: ${reviewUrl}`);
   await control.patchRun(runId, { status: 'running' });
   log('▶ Agent đang chạy trong container (không có card mạng). Bark không hỏi gì giữa chừng.');
   // Control tạm dừng container khi có việc 🔴 (T32 + T45). Báo cho người đang nhìn terminal.
@@ -187,7 +190,10 @@ export async function runSession(cmd: RunCommand): Promise<number> {
         const r = await control.getRun(runId);
         if (r && r.status !== lastStatus) {
           lastStatus = r.status;
-          if (r.status === 'paused') log('  🔴 Bark đã tạm dừng trợ lý vì có việc nguy hiểm. Mở trang duyệt để xem.');
+          if (r.status === 'paused') {
+            log('  🔴 Bark đã tạm dừng trợ lý vì có việc nguy hiểm. Mở trang duyệt để xem.');
+            if (reviewUrl) log(`     ${reviewUrl}`);
+          }
           if (r.status === 'running') log('  ▶ Trợ lý chạy tiếp (đã được cho tiếp tục trên trang duyệt).');
         }
       }, 2000)
@@ -220,9 +226,7 @@ export async function runSession(cmd: RunCommand): Promise<number> {
 
   const effects = created ? await control.listEffects(runId) : null;
   log(`■ Phiên dừng (mã thoát ${code}).${effects ? ' ' + summarize(effects) : ''}`);
-  if (created && control.uiToken) {
-    log(`  Mở trang duyệt: http://localhost:${webPort}/review/${runId}#t=${control.uiToken}`);
-  }
+  if (reviewUrl) log(`  Mở trang duyệt: ${reviewUrl}`);
   log(`  Quay lại như lúc nãy: npm run bark -- rollback ${runId}`);
   return code;
 }
