@@ -4,6 +4,7 @@
 //
 // Không bao giờ chạy lệnh ngoài container.
 
+import path from 'node:path';
 import { BarkArgError, type Profile } from './docker.js';
 import { runSession, type RunCommand } from './run.js';
 import { rollback } from './volume.js';
@@ -61,5 +62,11 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 if (import.meta.main) {
+  // Mọi lệnh con dùng cùng BARK_PREFIX với `bark run`: worktree mỗi làn có tiền tố riêng trong .env.
+  try {
+    process.loadEnvFile(path.resolve(import.meta.dirname, '../../.env'));
+  } catch {
+    /* không có .env: dùng mặc định */
+  }
   process.exitCode = await main(process.argv.slice(2));
 }
