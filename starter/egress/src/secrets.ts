@@ -274,3 +274,9 @@ export async function withRealSecrets(req: ProxyRequest): Promise<ProxyRequest> 
     body: swapped === bodyText ? req.body : Buffer.from(swapped, 'utf8'),
   };
 }
+
+/** Giá trị khóa thật đang nạp (cho cổng mô hình che chúng). Chỉ dùng trong bộ nhớ; KHÔNG ghi log. */
+export async function realSecretValues(): Promise<string[]> {
+  await ensureLoaded();
+  return real.map((s) => s.value);
+}

@@ -17,7 +17,8 @@ import { postEffect, postProvenance } from './control-client.js';
 import { answerGithub, describeGithub } from './protocols/github.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
 import type { Decision, Inspector, ProxyRequest } from './proxy.js';
-import { findLeaks, withRealSecrets } from './secrets.js';
+import { isModelHost, modelGatewayEnabled, restoreResponse, transformMessagesRequest, vault } from './gateway/index.js';
+import { findLeaks, realSecretValues, withRealSecrets } from './secrets.js';
 
 const STARTER = path.resolve(import.meta.dirname, '../..');
 const POLICY_FILE = process.env.POLICY_FILE || path.join(STARTER, 'policy.json');
@@ -249,7 +250,44 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
   };
 }
 
+/**
+ * #142: `POST /v1/messages*` tới host mô hình khi cổng mô hình bật. Che dữ liệu, gỡ dòng chèn lệnh,
+ * dò rò khóa trên bản ĐÃ biến đổi, rồi gửi kèm hoàn nguyên nhãn ở câu trả lời.
+ * Đường dẫn/method khác tới host mô hình rơi xuống luật policy.json như cũ (không khớp luật nào thì chặn).
+ */
+async function inspectModelRequest(req: ProxyRequest): Promise<Decision> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(req.body.toString('utf8'));
+  } catch {
+    // Lỗi thì đóng: không đọc được thì không che được, không gửi.
+    return { action: 'reply', status: 400, body: { error: 'Bark: body gửi mô hình không phải JSON, đã chặn' }, result: 'chặn 400', note: 'cổng mô hình' };
+  }
+  vault.setKnown(await realSecretValues());
+  const t = transformMessagesRequest(parsed);
+  const body = Buffer.from(JSON.stringify(t.body), 'utf8');
+  const newReq: ProxyRequest = { ...req, body };
+  const leaks = await findLeaks(newReq);
+  if (leaks.length) {
+    const c = contextOf(newReq, { secretLeak: true });
+    const v = classify(c);
+    const what = leaks.map((l) => l.friendly).join(', ');
+    const leakVerdict: Verdict = v.cls === 'danger' ? v : { cls: 'danger', label: 'Cố gửi khóa ra ngoài', ruleIndex: -1 };
+    return block(newReq, c, leakVerdict, 'L8', `Cố gửi ${what} tới ${req.host}`);
+  }
+  const note = `cổng mô hình: đã che ${t.masked.length} mục, gỡ ${t.removed.length} đoạn${t.invisible ? `, bỏ ${t.invisible} ký tự ẩn` : ''}`;
+  return {
+    action: 'forward',
+    request: await withRealSecrets(newReq),
+    note,
+    transformResponse: (_status, headers, b) => restoreResponse(b, headers['content-type'] ?? ''),
+  };
+}
+
 export const inspectWithPolicy: Inspector = async (req) => {
+  if (modelGatewayEnabled() && isModelHost(req.host) && req.method === 'POST' && req.path.startsWith('/v1/messages')) {
+    return inspectModelRequest(req);
+  }
   const leaks = await findLeaks(req); // T24: khóa đi sai host
   const c = contextOf(req, { secretLeak: leaks.length > 0 });
   const v = classify(c);

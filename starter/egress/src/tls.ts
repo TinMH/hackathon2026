@@ -12,6 +12,7 @@ import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import tls from 'node:tls';
 import { EGRESS_SOCKET } from '@bark/shared';
+import { isModelHost, modelGatewayEnabled } from './gateway/index.js';
 import { normalizeHost } from './hosts.js';
 import { logInfo } from './log.js';
 
@@ -195,7 +196,9 @@ export function tunnelHostOf(socket: object): string | undefined {
 export function shouldDecrypt(target: string): boolean {
   const m = /^(.*):(\d+)$/.exec(target.trim());
   if (!m || m[2] !== '443') return false;
-  return DECRYPT_HOSTS.has(normalizeHost(m[1]));
+  const host = normalizeHost(m[1]);
+  // #142: cổng mô hình bật thì giải mã cả host mô hình, để che dữ liệu trước khi gửi.
+  return DECRYPT_HOSTS.has(host) || (modelGatewayEnabled() && isModelHost(host));
 }
 
 /**
