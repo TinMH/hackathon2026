@@ -36,6 +36,13 @@ const DETECTORS: Detector[] = [
   { kind: 'KHÓA', re: /\bxox[abpr]-[A-Za-z0-9-]{10,}/g },
   { kind: 'KHÓA', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g }, // JWT
   { kind: 'KHÓA', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g },
+  // Mật khẩu trong URL (`postgres://user:MẬT_KHẨU@host`) và dòng `TÊN_BÍ_MẬT=giá trị` (.env, cấu hình).
+  { kind: 'KHÓA', re: /[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]{3,})@/gi, group: 1 },
+  {
+    kind: 'KHÓA',
+    re: /\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PASS|SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\s*[=:]\s*["']?([^\s"'#]{6,})/g,
+    group: 1,
+  },
   // Thẻ ngân hàng: 13–19 chữ số, cho phép cách hoặc gạch, phải qua Luhn.
   { kind: 'THẺ', re: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g, valid: (m) => luhn(m[0].replace(/[ -]/g, '')) },
   // CCCD: 12 chữ số, 3 số đầu là mã tỉnh 001–096.

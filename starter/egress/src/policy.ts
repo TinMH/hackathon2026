@@ -17,7 +17,7 @@ import { postEffect, postProvenance } from './control-client.js';
 import { answerGithub, describeGithub } from './protocols/github.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
 import type { Decision, Inspector, ProxyRequest } from './proxy.js';
-import { isModelHost, modelGatewayEnabled, restoreResponse, transformMessagesRequest, vault } from './gateway/index.js';
+import { isModelHost, modelApiOf, modelGatewayEnabled, restoreResponse, transformChatRequest, transformMessagesRequest, vault } from './gateway/index.js';
 import { findLeaks, realSecretValues, withRealSecrets } from './secrets.js';
 
 const STARTER = path.resolve(import.meta.dirname, '../..');
@@ -251,7 +251,7 @@ function recordMail(req: ProxyRequest, c: PolicyCtx): ((status: number, body: Bu
 }
 
 /**
- * #142: `POST /v1/messages*` tới host mô hình khi cổng mô hình bật. Che dữ liệu, gỡ dòng chèn lệnh,
+ * #142: `POST /v1/messages*` (Anthropic) hoặc `…/chat/completions` (OpenAI) tới host mô hình khi cổng mô hình bật. Che dữ liệu, gỡ dòng chèn lệnh,
  * dò rò khóa trên bản ĐÃ biến đổi, rồi gửi kèm hoàn nguyên nhãn ở câu trả lời.
  * Đường dẫn/method khác tới host mô hình rơi xuống luật policy.json như cũ (không khớp luật nào thì chặn).
  */
@@ -264,7 +264,7 @@ async function inspectModelRequest(req: ProxyRequest): Promise<Decision> {
     return { action: 'reply', status: 400, body: { error: 'Bark: body gửi mô hình không phải JSON, đã chặn' }, result: 'chặn 400', note: 'cổng mô hình' };
   }
   vault.setKnown(await realSecretValues());
-  const t = transformMessagesRequest(parsed);
+  const t = modelApiOf(req.path) === 'openai' ? transformChatRequest(parsed) : transformMessagesRequest(parsed);
   const body = Buffer.from(JSON.stringify(t.body), 'utf8');
   const newReq: ProxyRequest = { ...req, body };
   const leaks = await findLeaks(newReq);
@@ -285,13 +285,13 @@ async function inspectModelRequest(req: ProxyRequest): Promise<Decision> {
 }
 
 export const inspectWithPolicy: Inspector = async (req) => {
-  if (modelGatewayEnabled() && isModelHost(req.host) && req.method === 'POST' && req.path.startsWith('/v1/messages')) {
+  if (modelGatewayEnabled() && isModelHost(req.host) && req.method === 'POST' && modelApiOf(req.path)) {
     return inspectModelRequest(req);
   }
   if (modelGatewayEnabled() && isModelHost(req.host)) {
     // Request phụ của client mô hình (Claude Code gọi /api/claude_code/settings, policy_limits...): không gửi đi,
     // trả 404 tại chỗ và KHÔNG tạo effect, để mỗi lần chạy agent không sinh cảnh báo đỏ giả trên UI.
-    return { action: 'reply', status: 404, body: { error: 'Bark: cổng mô hình chỉ chuyển /v1/messages' }, result: 'bỏ qua 404', note: 'cổng mô hình' };
+    return { action: 'reply', status: 404, body: { error: 'Bark: cổng mô hình chỉ chuyển request gọi mô hình' }, result: 'bỏ qua 404', note: 'cổng mô hình' };
   }
   const leaks = await findLeaks(req); // T24: khóa đi sai host
   const c = contextOf(req, { secretLeak: leaks.length > 0 });
