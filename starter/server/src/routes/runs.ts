@@ -1,10 +1,9 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { CreateRunBody, PatchRunBody, type MailMessage } from '@bark/shared';
+import { CreateRunBody, PatchRunBody, PORTS, type MailMessage } from '@bark/shared';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
-import { fetchMail, isMailRef } from '../services/mail-source.js';
 import { rowToEffect, rowToProvenance, rowToRun, verifyRunLedger } from '../services/ledger.js';
 import { sandboxControl as sandbox } from '../services/sandbox.js';
 
@@ -37,12 +36,6 @@ router.patch('/:id', requireToken('cli'), (req, res) => {
   const body = PatchRunBody.parse(req.body);
   if (current.status === 'rolled_back' && body.status !== undefined && body.status !== 'rolled_back') {
     throw new HttpError(409, 'Phiên đã quay lại như lúc trước');
-  }
-  if (current.status === 'paused' && body.status !== undefined && body.status !== 'paused' && body.status !== 'ended' && body.status !== 'rolled_back') {
-    throw new HttpError(409, 'Phiên đang tạm dừng, cần người dùng mở lại trên màn hình duyệt');
-  }
-  if (current.status === 'ended' && body.status !== undefined && body.status !== 'ended' && body.status !== 'rolled_back') {
-    throw new HttpError(409, 'Phiên đã kết thúc');
   }
 
   if (body.status !== undefined && body.selftest !== undefined) {
@@ -93,12 +86,16 @@ router.get('/:id/sources/:sid', requireToken('ui'), async (req, res) => {
   if (!row) throw new HttpError(404, `Không tìm thấy nguồn ${sid}`);
 
   const prov = rowToProvenance(row);
-  if (isMailRef(prov.contentRef)) {
+  if (prov.contentRef.startsWith('mock-mail:')) {
+    const refPath = prov.contentRef.slice('mock-mail:'.length);
     let data: MailMessage;
     try {
-      data = await fetchMail(prov.contentRef);
+      const upstream = await fetch(`http://127.0.0.1:${PORTS.mockMail}${refPath}`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
+      data = (await upstream.json()) as MailMessage;
     } catch (err) {
-      if (err instanceof HttpError) throw err;
       // Không bịa email của kịch bản nào: báo rõ mock-mail không khả dụng để người dùng biết đường sửa.
       throw new HttpError(
         503,

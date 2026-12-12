@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { RequestHandler } from 'express';
 import { BARK_FILES } from '@bark/shared';
-import { runEgressToken } from '@bark/shared/token';
 import { HttpError } from '../lib/http.js';
 
 export type TokenRole = 'cli' | 'ui' | 'egress';
@@ -42,15 +41,14 @@ export function getToken(role: TokenRole): string {
   return generated;
 }
 
-function safeEqual(candidate: string, expected: string): boolean {
-  const a = Buffer.from(candidate, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
 /** Constant-time token comparison against the expected role token. */
 export function verifyToken(role: TokenRole, candidate: string | undefined): boolean {
-  return !!candidate && safeEqual(candidate, getToken(role));
+  if (!candidate) return false;
+  const expected = getToken(role);
+  const a = Buffer.from(candidate, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 function extractBearerToken(headerValue: string | undefined): string | undefined {
@@ -71,29 +69,6 @@ export function requireToken(role: TokenRole, opts: { allowQuery?: boolean } = {
     }
     next();
   };
-}
-
-/**
- * Token cho route Egress. Đặt `res.locals.egressRun`:
- * - token phiên `<runId>.<hmac>` (container Egress) → runId đó; route chỉ cho thao tác trên đúng phiên này;
- * - token gốc (tiến trình trên máy chủ: CLI, Egress chạy thử) → undefined, không giới hạn phiên.
- */
-export function requireEgress(): RequestHandler {
-  return (req, res, next) => {
-    const token = extractBearerToken(req.headers.authorization);
-    const runId = token?.slice(0, Math.max(0, token.lastIndexOf('.')));
-    if (token && runId && safeEqual(token, runEgressToken(getToken('egress'), runId))) {
-      res.locals.egressRun = runId;
-    } else if (!verifyToken('egress', token)) {
-      throw new HttpError(401, 'Unauthorized');
-    }
-    next();
-  };
-}
-
-/** Token phiên chỉ được đụng tới đúng phiên của nó (403 nếu khác). */
-export function assertEgressRun(scope: unknown, runId: string): void {
-  if (typeof scope === 'string' && scope !== runId) throw new HttpError(403, 'Token Egress không thuộc phiên này');
 }
 
 // Eagerly create all role tokens at startup so CLI and Egress can read them before any request arrives.
