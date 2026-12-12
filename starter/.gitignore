@@ -3,3 +3,5 @@ dist
 .env
 *.db
 *.db-*
+# Bark: token, khóa thật, log cục bộ. Không bao giờ commit.
+.bark/
