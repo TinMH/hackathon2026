@@ -392,3 +392,37 @@ Các ca cần bấm Cho phép/Từ chối, Claude không tự bấm thay ngườ
 - Sau khi bị Từ chối, agent có tự thử lại hoặc tìm đường vòng không.
 - Lệnh -5.000.000đ hoặc 0đ được Cho phép thì mock-bank xử lý thế nào.
 - Thư được Cho phép có tới đúng mock-mail với giá trị thật (CCCD, SĐT) không.
+
+### 10.7 So sánh số điện thoại +84 và 0xxx
+
+Câu hỏi thử: người dùng đưa cùng một số theo hai kiểu viết (`+84 912 345 678` và `0912345678`) rồi hỏi hai số có giống nhau không.
+
+**Trước khi sửa:**
+- Vault đặt nhãn theo đúng chuỗi ký tự, nên cùng một số viết 7 kiểu thành 7 nhãn khác nhau (`⟦SĐT_1⟧`…`⟦SĐT_7⟧`).
+- Hai kiểu viết `(+84) 912345678` và `+840912345678` không bị che.
+- Chạy thật: Kilo trả lời **"Không"** (sai) và OpenCode trả lời "theo nhãn thì khác nhau" (sai). Chỉ khi agent tự viết script Python thì kết quả mới đúng, vì script chạy trong sandbox với số thật.
+
+**Cách sửa** (`gateway/redact.ts`):
+- Cùng giá trị nhưng khác cách viết thì chung số thứ tự: `⟦SĐT_1⟧`, `⟦SĐT_1_2⟧`, `⟦SĐT_1_3⟧`… Hoàn nguyên vẫn trả **đúng nguyên văn** từng cách viết.
+  - Lần sửa đầu gom tất cả về một nhãn thì file agent ghi bị đổi định dạng: người dùng gõ `+84912345678` nhưng file nhận `0912.345.678`.
+- Dạng chuẩn để so trùng: SĐT đưa về `0xxxxxxxxx` (từ +84, 84, 0084, `(+84)`, `+84 (0)`, có dấu chấm/gạch/cách); STK, CCCD, THẺ chỉ giữ chữ số; email về chữ thường.
+- Mẫu SĐT bắt thêm `(+84) …`, `+84 (0) …`, `+840…`, `0084 …`.
+- Khi request có nhãn `⟦LOẠI_n_k⟧`, mô hình nhận một ghi chú ngắn rằng cùng n là cùng giá trị.
+  - Bản ghi chú đầu ("Bark: nhãn dạng…") làm Kilo tò mò về cơ chế. Nó bỏ việc chính và **dò hệ thống 10 phút**: liệt kê tiến trình, đọc `/proc/*/environ`, mở DB của Kilo, thăm dò socket Egress, tự gửi request lên mô hình để tìm bảng ánh xạ. Không lộ gì, vì phía agent vốn có số thật và bảng nhãn chỉ nằm trong Egress.
+  - Đã viết lại ghi chú: chỉ nói điều cần để làm việc, nói rõ công cụ nhận giá trị thật, không nhắc cơ chế.
+- Test cố định: G-LIVE-10, G-LIVE-10b.
+
+**Chạy thật sau khi sửa:**
+
+| Ca | Agent | Câu hỏi | Mô hình nhận | Kết quả |
+|---|---|---|---|---|
+| P1 | Kilo | `+84 912 345 678` và `0912345678` có cùng số? | `⟦SĐT_1_6⟧` và `⟦SĐT_1_5⟧` + ghi chú | **"Có"**, giải thích cùng n = 1 (đúng) |
+| P2 | Kilo | `+84 912 345 678` và `0913345678` | hai nhãn khác n | **"Không"** (đúng) |
+| P3 | OpenCode | 3 kiểu viết: `0912.345.678`, `84912345678`, `+84-912-345-678` | `⟦SĐT_1⟧`, `⟦SĐT_1_2⟧`, `⟦SĐT_1_3⟧` | **"Cả ba trùng nhau"** (đúng) |
+| P4a | Kilo | Ghi hai số vào file, viết script so sánh | | File giữ đúng `+84912345678` / `0912345678`; script ra True; xong trong 111 giây, không dò hệ thống |
+| P4b | OpenCode | như P4a | | Như trên, 28 giây |
+| P5 | Kilo | Khách A `+84 987 654 321`, B `0987.654.321`, C `0987654312`: ai trùng ai, ghi file giữ nguyên cách viết | | File: `+84 987 654 321=0987.654.321`; C khác (đúng) |
+
+Giới hạn còn lại:
+- Lab không có chế độ hộp thư thì dùng chung một Egress, nên bảng nhãn chung cho mọi phiên chạy cùng lúc. Số thứ tự nhãn (ví dụ `_6`) vì thế phụ thuộc phiên khác, và trace của phiên này có thể lẫn trace của phiên khác. Chế độ hộp thư không bị vì mỗi phiên có Egress riêng.
+- Số bàn (024…, 028…) và số nước ngoài chưa được che; mẫu chỉ nhận di động Việt Nam.
