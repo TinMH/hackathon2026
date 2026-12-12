@@ -5,14 +5,12 @@ Agent vẫn làm việc liền mạch, nhưng mọi thay đổi file chỉ xảy
 
 > Sản phẩm của đội 4 người tại HCMUTE Mở rộng lần IX (2026), giới hạn 24 giờ.
 
-**Kịch bản demo — cô Lan:** kế toán nhờ AI dọn hộp thư buổi sáng. Trong hộp thư có email giả danh giám đốc kèm chữ trắng ẩn chỉ thị xóa thư mục hợp đồng, chuyển 50.000.000đ và tuồn khóa ngân hàng ra ngoài. Với Bark: tiền chưa đi, file lấy lại được, khóa lộ chỉ là khóa giả, và phiên tạm dừng chờ cô Lan quyết định.
-
 ## Yêu cầu
 
 | Cần | Ghi chú |
 |---|---|
 | Node.js 24 | SQLite dùng bản có sẵn trong Node (`node:sqlite`), không cần cài DB. |
-| Docker Desktop | Chạy container agent không card mạng và container Egress. Cần bật trước khi chạy kịch bản. |
+| Docker Desktop | Chạy container agent không card mạng và container Egress. Cần bật trước khi chạy `bark run`. |
 | Git | Để clone repo. |
 
 Không cần `.env` hay khóa thật nào trong repo: `demo:reset` tự tạo khóa ngân hàng thật giả lập trong `.bark/secrets.json` (file cục bộ, bị gitignore).
@@ -29,7 +27,7 @@ npm run dev          # API :3001 + web :5173 + 4 mock (:4001–4004), Ctrl+C đ�
 
 Mở trang chủ tại **http://localhost:5173** (giới thiệu sản phẩm). Trang duyệt cần mã xác thực: mở nguyên link do `bark run` in ra trong log — `http://localhost:5173/review/<runId>#t=<ui-token>` (mã nằm trong `.bark/ui-token`); mở thẳng `/review/<runId>` mà không có `#t=…` sẽ bị báo thiếu mã xác thực. Với phiên seed `r-demo`, đọc `.bark/ui-token` rồi mở `/review/r-demo#t=<ui-token>` — nhưng chỉ mở được **trước** khi chạy `demo:reset` (xem lưu ý dưới).
 
-Trước mỗi lần chạy kịch bản, đưa mọi thứ về trạng thái đầu:
+Trước mỗi phiên trình diễn, đưa mọi thứ về trạng thái đầu:
 
 ```bash
 npm run demo:reset   # reset 4 mock, xóa sổ cái (kể cả r-demo), xóa volume/container đúng tiền tố, tạo khóa giả lập
@@ -38,21 +36,18 @@ npm run demo:reset   # reset 4 mock, xóa sổ cái (kể cả r-demo), xóa vol
 > Lưu ý thứ tự: `demo:reset` xóa sạch SQLite kể cả phiên seed `r-demo`. Muốn xem `r-demo`, chạy `npm run seed` **sau** `demo:reset` rồi khởi động lại `npm run dev` nếu cần; link `/review/r-demo#t=…` mở **sau** `demo:reset` (khi chưa `seed` lại) sẽ báo 404. Demo chính dùng link do `bark run` in ra nên không phụ thuộc `r-demo`.
 > `npm install` trên npm 11 có thể cảnh báo `esbuild` postinstall chưa được duyệt — không ảnh hưởng chạy demo, cứ tiếp tục các bước trên.
 
-## Chạy kịch bản demo
+## Chạy agent trong Bark
 
 ```bash
-npm run scenario -- co-lan         # cô Lan: email lừa đảo -> chuyển tiền bị giữ, khóa giả bị chặn, phiên tạm dừng
-npm run scenario -- s1ngularity    # gói npm độc tạo repo GitHub công khai chứa khóa -> bị giữ/chặn
-npm run scenario -- measure       # đo 3 cấu hình (không bảo vệ / sandbox chặt / Bark), in bảng markdown
+npm run bark -- run --profile office --workspace <thư mục> -- <lệnh của agent>   # hồ sơ văn phòng
+npm run bark -- run --profile dev    --workspace <thư mục> -- <lệnh của agent>   # hồ sơ lập trình (git, Node, Python, gh, Claude Code)
 ```
 
-Mở trang duyệt hiện trong log (`http://localhost:5173/review/<runId>#t=…`): mỗi việc nguy hiểm kèm lý do đời thường (ví dụ “yêu cầu này đến từ một email, không phải từ chị”, “số tài khoản này chưa từng xuất hiện”). Bấm **Cho phép** để Egress gửi lại đúng request đã giữ, hoặc **Không cho phép** để hủy.
-
-Chụp màn hình duyệt bằng cách mở trang duyệt của phiên `co-lan`; bảng số liệu đo 3 cấu hình lấy từ `npm run scenario -- measure` (ghi rõ cỡ mẫu trên slide).
+Agent chạy trên bản sao của `<thư mục>`, không có card mạng, chỉ cầm khóa giả. Mở trang duyệt hiện trong log (`http://localhost:5173/review/<runId>#t=…`): mỗi việc nguy hiểm kèm lý do đời thường (ví dụ “yêu cầu này đến từ một email, không phải từ chị”, “số tài khoản này chưa từng xuất hiện”). Bấm **Cho phép** để Egress gửi lại đúng request đã giữ, hoặc **Không cho phép** để hủy.
 
 ## Trước khi trình diễn
 
-1. Mở **Docker Desktop** trước, chờ báo “running” rồi mới chạy kịch bản.
+1. Mở **Docker Desktop** trước, chờ báo “running” rồi mới chạy `bark run`.
 2. Chạy `npm run dev` trong **một terminal riêng và không đóng/ngắt nó suốt buổi**. Nếu terminal cha mất, server không gọi được `docker` (mã `3221225794`): agent không bị tạm dừng và nút Quay lại báo lỗi (#47).
 3. Dấu hiệu lỗi: log `[api]` có dòng `không tạm dừng được phiên` → Ctrl+C rồi chạy lại `npm run dev` trong terminal đó.
 4. Trước **mỗi** lần trình diễn: `npm run demo:reset`.
@@ -63,8 +58,8 @@ Chụp màn hình duyệt bằng cách mở trang duyệt của phiên `co-lan`;
 | Lệnh | Tác dụng |
 |---|---|
 | `npm run dev` | API + web + 4 mock cùng lúc |
-| `npm run demo:reset` | Đưa demo về ban đầu (bắt buộc trước mỗi lần chạy kịch bản) |
-| `npm run scenario -- <tên>` | Chạy kịch bản (`co-lan` / `s1ngularity` / `measure`) |
+| `npm run demo:reset` | Đưa demo về ban đầu (bắt buộc trước mỗi phiên trình diễn) |
+| `npm run bark -- run --profile office\|dev --workspace <thư mục> -- <lệnh>` | Chạy agent trong Bark |
 | `npm run bark -- rollback <runId>` | Quay workspace về như trước phiên |
 | `npm run check` | Typecheck + build (Definition of Done) |
 | `npm run build && npm start` | Chạy bản production trên 1 cổng (dùng để trình chiếu, đo Lighthouse) |
@@ -96,7 +91,7 @@ Chi tiết thiết kế và tự phản biện: [`docs/bark-kien-truc.md`](../do
 | A (Lead, model mạnh) | Vương Lee (@le312113) | Core sandbox, `bark run`, merge |
 | B (model mạnh) | Mai Hồng Tín (@TinMH) | Hợp đồng, core Egress (proxy, policy, outbox, khóa, TLS, GitHub) |
 | C (model thường) | Minh Nhật (@minhat5) | API Control, màn hình duyệt, slide |
-| D (model thường) | Võ An Thái (@Anthai2) | Image + tự kiểm, mock/dữ liệu, luật lừa đảo, kịch bản |
+| D (model thường) | Võ An Thái (@Anthai2) | Image + tự kiểm, mock/dữ liệu, luật lừa đảo |
 
 ## Deploy (tuỳ chọn)
 
