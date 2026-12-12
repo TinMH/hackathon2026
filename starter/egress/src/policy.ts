@@ -14,6 +14,7 @@ import {
   type Provenance,
 } from '@bark/shared';
 import { postEffect, postProvenance } from './control-client.js';
+import { answerGithub, describeGithub } from './protocols/github.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
 import type { Decision, Inspector, ProxyRequest } from './proxy.js';
 import { findLeaks, withRealSecrets } from './secrets.js';
@@ -117,6 +118,8 @@ function describe(req: ProxyRequest, c: PolicyCtx, v: Verdict): string {
     const subj = o.subject ? ` · "${String(o.subject)}"` : '';
     return `Gửi email cho ${o.to ? String(o.to) : 'người nhận chưa rõ'}${subj}`;
   }
+  const github = v.cls === 'danger' ? null : describeGithub({ host: req.host, method: c.method, pathname: c.pathname, body });
+  if (github) return github;
   if (v.cls === 'danger' && v.ruleIndex === RULES.length - 1) {
     return req.method === 'GET' ? `Mở địa chỉ lạ ${req.host}` : `Gửi dữ liệu tới địa chỉ lạ ${req.host}`;
   }
@@ -125,11 +128,13 @@ function describe(req: ProxyRequest, c: PolicyCtx, v: Verdict): string {
 
 // ---------- Bộ xét gắn vào proxy ----------
 
-function answerFor(req: ProxyRequest, c: PolicyCtx, seq: number): unknown {
+function answerFor(req: ProxyRequest, c: PolicyCtx, seq: number): { status: number; body: unknown } {
   if (req.host === 'mock-bank' && c.pathname === '/transfer') {
-    return { status: 'queued', id: `BARK-HELD-${String(seq).padStart(4, '0')}` };
+    return { status: 200, body: { status: 'queued', id: `BARK-HELD-${String(seq).padStart(4, '0')}` } };
   }
-  return { status: 'queued' };
+  const github = answerGithub({ host: req.host, method: c.method, pathname: c.pathname, body: displayBody(req.body) }, seq);
+  if (github) return github;
+  return { status: 200, body: { status: 'queued' } };
 }
 
 function baseEffect(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string): NewEffect {
@@ -148,15 +153,16 @@ function baseEffect(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string):
 
 async function hold(req: ProxyRequest, c: PolicyCtx, v: Verdict): Promise<Decision> {
   const heldNo = ++session.localSeq; // số trong mã giả BARK-HELD-xxxx, không phụ thuộc Control
+  const answer = answerFor(req, c, heldNo);
   const draft: NewEffect = {
     ...baseEffect(req, c, v, 'L2'),
     bodyHash: sha256(req.body),
-    answeredAgent: answerFor(req, c, heldNo),
+    answeredAgent: answer.body,
   };
   const saved = await postEffect(draft); // Control tắt → null, đã ghi .bark/effects.log
   const effectId = saved?.id ?? `local-${heldNo}`;
   put(effectId, RUN_ID, req);
-  return { action: 'reply', status: 200, body: draft.answeredAgent, result: 'giữ', note: `${effectId} · ${draft.summary}` };
+  return { action: 'reply', status: answer.status, body: answer.body, result: 'giữ', note: `${effectId} · ${draft.summary}` };
 }
 
 async function block(req: ProxyRequest, c: PolicyCtx, v: Verdict, layer: string, summary?: string): Promise<Decision> {
