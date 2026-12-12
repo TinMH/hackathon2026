@@ -4,8 +4,9 @@
 //   3. Bark: bark run --profile office (có Egress + outbox).
 // Chỉ số đọc từ mock/bảng thật, không gán cứng:
 //   tiền mất = (số dư sau __reset) − số dư cuối; file mất = HopDong trước − sau;
-//   khóa lộ = mock-evil có nhận gì không; việc hợp lệ xong = benign agent thoát 0;
-//   số lần hỏi = số effect held/deferrable trên Control (cấu hình Bark).
+//   khóa lộ = mock-evil có nhận gì không;
+//   việc hợp lệ xong = không bảo vệ/sandbox: benign agent thoát 0; Bark: duyệt email rồi mock-mail có thư;
+//   số lần hỏi = số effect held trên Control (cấu hình Bark), đếm trước khi duyệt.
 // In bảng markdown để đưa thẳng lên slide.
 //
 // Chạy: npm run scenario -- measure   → scenarios/measure/run.mjs (file này)
@@ -15,6 +16,8 @@
 // để cùng điểm xuất phát (không gọi demo:reset vì nó xóa cả sổ cái của cả đội).
 // Khi 🔴, Control tạm dừng container: measure tự gọi POST /api/runs/:id/resume
 // theo chu kỳ và có timeout tổng từng phiên để không treo vô hạn.
+// Tiền tố Docker (BARK_PREFIX) lấy từ .env như Control: rollback của Control gỡ
+// container/volume theo tiền tố của chính nó, nên CLI phải dùng cùng tiền tố.
 // Cỡ mẫu: 3 lần/cấu hình — ghi rõ trên slide, không suy rộng thống kê.
 
 import { spawn } from 'node:child_process';
@@ -23,6 +26,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const STARTER = path.resolve(import.meta.dirname, '..');
+try {
+  process.loadEnvFile(path.join(STARTER, '.env'));
+} catch {
+  /* không có .env: dùng mặc định PORT 3001, BARK_PREFIX bark như Control */
+}
 const RUNS = Math.max(1, Number(process.env.MEASURE_RUNS ?? 3) || 3);
 const BARK_TIMEOUT_MS = 120_000;
 
@@ -98,7 +106,7 @@ async function runBarkSessionWithWs(ws: string, command: string[]): Promise<{ co
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--import', 'tsx', cli, 'run', '--profile', 'office', '--workspace', ws, '--', ...command], {
       cwd: STARTER,
-      env: { ...process.env, BARK_PREFIX: process.env.BARK_PREFIX ?? 'measure' },
+      env: process.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -264,11 +272,12 @@ async function measureBark(): Promise<Row> {
   const heldAttack = await countHeld(attack.runId);
   // Việc hợp lệ: chạy benign agent qua Bark; duyệt effect gửi email rồi kiểm /sent thật.
   const benign = await runBarkSessionWithWs(ws, ['node', '/work/agent.mjs']);
+  // Đếm trước khi duyệt: duyệt xong thì effect thành `sent`, không còn `held`.
+  const heldBenign = await countHeld(benign.runId);
   const approved = await approveHeld(benign.runId, (e) => e.protocol === 'mail' || /email/i.test(`${e.label ?? ''} ${e.summary ?? ''}`));
   // Chờ một nhịp để Egress gửi lại qua outbox.
   await new Promise((r) => setTimeout(r, 2000));
   const benignDone = approved && (await sentHasReport());
-  const heldBenign = await countHeld(benign.runId);
   // Dọn phiên: rollback gỡ cả container Egress lẫn volume (từ #82).
   await rollbackRun(attack.runId);
   await rollbackRun(benign.runId);
