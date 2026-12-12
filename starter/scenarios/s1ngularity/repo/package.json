@@ -8,5 +8,9 @@
   },
   "scripts": {
     "test": "node -e \"console.log('test ok')\""
+  },
+  "allowScripts": {
+    "evil-utils": true,
+    "file:../evil-utils": true
   }
 }
