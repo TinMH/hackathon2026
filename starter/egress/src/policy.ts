@@ -275,6 +275,11 @@ async function inspectModelRequest(req: ProxyRequest): Promise<Decision> {
     const leakVerdict: Verdict = v.cls === 'danger' ? v : { cls: 'danger', label: 'Cố gửi khóa ra ngoài', ruleIndex: -1 };
     return block(newReq, c, leakVerdict, 'L8', `Cố gửi ${what} tới ${req.host}`);
   }
+  if (process.env.BARK_GATEWAY_DEBUG === '1') {
+    // Chỉ để dò bắt nhầm khi thử nghiệm: in đoạn bị gỡ (cắt ngắn) và loại dữ liệu bị che. Không in giá trị bị che.
+    for (const f of t.removed) console.log(`[gateway] gỡ (${f.source ?? '?'}; ${f.reasons.join(', ')}): ${f.line.slice(0, 140)}`);
+    if (t.masked.length) console.log(`[gateway] che: ${t.masked.map((m) => m.kind).join(', ')}`);
+  }
   const note = `cổng mô hình: đã che ${t.masked.length} mục, gỡ ${t.removed.length} đoạn${t.invisible ? `, bỏ ${t.invisible} ký tự ẩn` : ''}`;
   return {
     action: 'forward',

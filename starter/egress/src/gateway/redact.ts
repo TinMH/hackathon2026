@@ -58,6 +58,51 @@ const DETECTORS: Detector[] = [
   { kind: 'EMAIL', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
 ];
 
+/** Dạng nhãn `⟦LOẠI_n⟧` mà `unmask` sẽ hoàn nguyên. */
+export const LABEL_RE = /⟦[^⟦⟧\s]{1,16}_\d{1,6}⟧/g;
+
+/**
+ * Vô hiệu hóa chuỗi trông như nhãn trong dữ liệu không tin cậy (`⟦SĐT_1⟧` → `[[SĐT_1]]`), làm TRƯỚC khi che.
+ * Nếu không, kẻ tấn công đặt sẵn nhãn trong kết quả tool, mô hình chép lại, và bước hoàn nguyên câu trả lời
+ * sẽ biến nó thành giá trị thật (số điện thoại, STK của người dùng) ngay trong tool call do kẻ tấn công điều khiển.
+ */
+export function neutralizeLabels(text: string): string {
+  return text.includes('⟦') || text.includes('⟧') ? text.replace(/⟦/g, '[[').replace(/⟧/g, ']]') : text;
+}
+
+// Khóa giả bị mã hóa để né mẫu: base64 / base64url và percent-encoding (`%62ark_fake_…`).
+const FAKE_PREFIX = 'bark_fake_';
+// Ba "chữ ký" base64 của `bark_fake_` ứng với ba độ lệch byte (0, 1, 2) trong khối gốc; chỉ giữ phần ký tự không phụ thuộc byte bên cạnh.
+const B64_SIGS: string[] = [0, 1, 2].flatMap((p) => {
+  const enc = Buffer.from('\0'.repeat(p) + FAKE_PREFIX).toString('base64');
+  const sig = enc.slice(p ? 4 : 0, 4 * Math.floor((p + FAKE_PREFIX.length) / 3));
+  return [sig, sig.replace(/\+/g, '-').replace(/\//g, '_')];
+});
+const B64_SEG = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
+const PCT_SEG = /(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.~-])*%[0-9A-Fa-f]{2}(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.~-])*/g;
+
+function b64HasFake(seg: string): boolean {
+  if (!B64_SIGS.some((sig) => seg.includes(sig))) return false;
+  // Đoạn có thể dính vài ký tự không thuộc base64 ở đầu (`x/YmFy…`): thử 4 độ lệch ký tự.
+  for (let off = 0; off < 4; off++) {
+    if (Buffer.from(seg.slice(off), 'base64').toString('latin1').includes(FAKE_PREFIX)) return true;
+  }
+  return false;
+}
+
+function pctHasFake(seg: string): boolean {
+  let s = seg;
+  for (let i = 0; i < 3 && s.includes('%'); i++) {
+    try {
+      s = decodeURIComponent(s);
+    } catch {
+      return false;
+    }
+    if (s.includes(FAKE_PREFIX)) return true;
+  }
+  return false;
+}
+
 /** Bảng nhãn của một phiên. Một Egress = một phiên, nên mặc định dùng một bảng chung. */
 export class Vault {
   private byValue = new Map<string, string>();
@@ -65,9 +110,21 @@ export class Vault {
   private counts = new Map<Kind, number>();
   /** Giá trị nhạy cảm biết trước (khóa thật đã nạp), luôn che dù không khớp mẫu nào. */
   private known: string[] = [];
+  /** Mọi giá trị thật từng nạp qua `setKnown`: không bao giờ hoàn nguyên về agent (agent chỉ được giữ khóa giả). */
+  private realValues = new Set<string>();
 
   setKnown(values: string[]): void {
     this.known = values.filter((v) => v.length >= 8).sort((a, b) => b.length - a.length);
+    for (const v of this.known) this.realValues.add(v);
+  }
+
+  /** Giá trị được phép trả về agent khi hoàn nguyên nhãn; `undefined` = giữ nguyên nhãn. */
+  private restorable(label: string): string | undefined {
+    const v = this.byLabel.get(label);
+    if (v === undefined || this.realValues.has(v)) return undefined;
+    // Giá trị có chứa khóa thật (ví dụ `KEY=<khóa thật>` bị che theo cả dòng) cũng không trả về.
+    for (const r of this.realValues) if (v.includes(r)) return undefined;
+    return v;
   }
 
   labelFor(kind: Kind, value: string): string {
@@ -93,6 +150,18 @@ export class Vault {
       out = out.split(v).join(label);
       findings.push({ kind: 'KHÓA', placeholder: label });
     }
+    // Khóa giả bị mã hóa: thay CẢ đoạn mã hóa bằng một nhãn KHÓA (hoàn nguyên sẽ trả lại đúng đoạn mã hóa đó).
+    const encoded = (re: RegExp, has: (seg: string) => boolean) => {
+      re.lastIndex = 0;
+      out = out.replace(re, (seg) => {
+        if (!has(seg)) return seg;
+        const label = this.labelFor('KHÓA', seg);
+        findings.push({ kind: 'KHÓA', placeholder: label });
+        return label;
+      });
+    };
+    if (B64_SIGS.some((sig) => out.includes(sig))) encoded(B64_SEG, b64HasFake);
+    if (out.includes('%')) encoded(PCT_SEG, pctHasFake);
     for (const d of DETECTORS) {
       d.re.lastIndex = 0;
       out = out.replace(d.re, (...args) => {
@@ -110,17 +179,17 @@ export class Vault {
     return { text: out, findings };
   }
 
-  /** Đổi nhãn về giá trị thật (câu trả lời của mô hình → agent). Nhãn lạ để nguyên. */
+  /** Đổi nhãn về giá trị thật (câu trả lời của mô hình → agent). Nhãn lạ và nhãn của khóa thật (`setKnown`) để nguyên. */
   unmask(text: string): string {
     if (!text.includes('⟦')) return text;
-    return text.replace(/⟦[^⟦⟧\s]{1,16}_\d{1,6}⟧/g, (label) => this.byLabel.get(label) ?? label);
+    return text.replace(LABEL_RE, (label) => this.restorable(label) ?? label);
   }
 
   /** Như `unmask` nhưng an toàn khi chèn vào chuỗi JSON (giá trị thật được thoát ký tự). */
   unmaskJson(text: string): string {
     if (!text.includes('⟦')) return text;
-    return text.replace(/⟦[^⟦⟧\s]{1,16}_\d{1,6}⟧/g, (label) => {
-      const v = this.byLabel.get(label);
+    return text.replace(LABEL_RE, (label) => {
+      const v = this.restorable(label);
       return v === undefined ? label : JSON.stringify(v).slice(1, -1);
     });
   }

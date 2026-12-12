@@ -4,8 +4,8 @@
 //   bọc kết quả tool là "dữ liệu không tin cậy", và nhắc mô hình trong `system` khi đã gỡ gì đó.
 // - Câu trả lời của mô hình: đổi nhãn về giá trị thật trước khi tới agent.
 // File này không import hosts.ts / policy.ts để tránh vòng import.
-import { filterInjection, stripInvisible, warningFor, wrapUntrusted, type Flag } from './injection.js';
-import { Vault, type Finding } from './redact.js';
+import { TOOL_DESC_IGNORE, filterInjection, stripInvisible, warningFor, wrapUntrusted, type Flag } from './injection.js';
+import { neutralizeLabels, Vault, type Finding } from './redact.js';
 
 /** Bảng nhãn của phiên (một Egress = một phiên). */
 export const vault = new Vault();
@@ -30,15 +30,16 @@ export function isModelHost(host: string): boolean {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 
-export type Transformed = { body: unknown; masked: Finding[]; removed: Flag[]; invisible: number };
+/** Độ sâu tối đa khi duyệt lược đồ tool; sâu hơn thì ném lỗi rõ ràng (proxy biến lỗi thành chặn, không treo, không tràn stack). */
+const MAX_DEPTH = 256;
+/** Độ sâu tối đa của input tool_use khi phải duyệt bằng ngăn xếp tự quản. */
+const MAX_INPUT_DEPTH = 100_000;
 
 /**
- * Biến đổi body JSON của Anthropic Messages API (không sửa bản gốc):
- * - `messages[].content`: chuỗi hoặc khối `text` → che; khối `tool_result` → bỏ ký tự ẩn, gỡ dòng chèn lệnh, che, bọc.
- * - `system`: chỉ che.
- * - Có dòng bị gỡ → thêm lời nhắc vào cuối `system` (giữ nguyên dạng chuỗi hay mảng khối).
+ * Bộ xử lý dùng chung cho hai định dạng: che, và xử lý dữ liệu không tin cậy
+ * (bỏ ký tự ẩn → vô hiệu nhãn giả → gỡ dòng chèn lệnh → che → bọc thẻ của phiên).
  */
-export function transformMessagesRequest(body: unknown): Transformed {
+function makeCtx() {
   const masked: Finding[] = [];
   const removed: Flag[] = [];
   let invisible = 0;
@@ -47,15 +48,101 @@ export function transformMessagesRequest(body: unknown): Transformed {
     masked.push(...r.findings);
     return r.text;
   };
-  const untrusted = (s: string, source: string) => {
+  /** Bỏ ký tự ẩn, vô hiệu nhãn giả, gỡ dòng chèn lệnh, che; KHÔNG bọc (dùng cho mô tả tool). */
+  const scrub = (s: string, source: string, ignore: readonly string[] = []) => {
     const inv = stripInvisible(s);
-    const f = filterInjection(inv.text);
+    const f = filterInjection(neutralizeLabels(inv.text), ignore);
     invisible += inv.count + f.invisible;
-    removed.push(...f.removed);
-    return wrapUntrusted(mask(f.text), source);
+    removed.push(...f.removed.map((x) => ({ ...x, source })));
+    return mask(f.text);
   };
-  if (!isObj(body)) return { body, masked, removed, invisible };
+  const untrusted = (s: string, source: string) => wrapUntrusted(scrub(s, source), source);
+  /** Duyệt lược đồ/định nghĩa tool, quét mọi chuỗi (description, enum, default…); khóa của object giữ nguyên. */
+  const scanSchema = (node: unknown, source: string, depth = 0): unknown => {
+    if (depth > MAX_DEPTH) throw new Error(`Bark: lược đồ tool ${source} lồng quá ${MAX_DEPTH} tầng, đã chặn`);
+    if (typeof node === 'string') return scrub(node, source, TOOL_DESC_IGNORE);
+    if (Array.isArray(node)) return node.map((x) => scanSchema(x, source, depth + 1));
+    if (isObj(node)) return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, scanSchema(v, source, depth + 1)]));
+    return node;
+  };
+  /**
+   * Che trong một giá trị JSON bất kỳ (input tool_use). Cách thường: che trên chuỗi JSON rồi parse lại.
+   * JSON.stringify/parse đệ quy nên input lồng vài nghìn tầng làm tràn stack (RangeError) → chuyển sang duyệt bằng
+   * ngăn xếp tự quản (che từng chuỗi, cả khóa); sâu quá MAX_INPUT_DEPTH thì ném lỗi rõ ràng (proxy chặn, không treo).
+   */
+  const maskJson = (v: unknown): unknown => {
+    try {
+      return JSON.parse(mask(JSON.stringify(v)));
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+    }
+    const out: Obj = {};
+    const stack: [unknown, Obj | unknown[], string | number, number][] = [[v, out, 'v', 0]];
+    while (stack.length) {
+      const [node, parent, key, depth] = stack.pop()!;
+      if (depth > MAX_INPUT_DEPTH) throw new Error(`Bark: input tool_use lồng quá ${MAX_INPUT_DEPTH} tầng, không che được nên chặn`);
+      const set = (x: unknown) => ((parent as Obj)[key as string] = x);
+      if (typeof node === 'string') set(mask(node));
+      else if (Array.isArray(node)) {
+        const arr: unknown[] = new Array(node.length);
+        set(arr);
+        node.forEach((x, i) => stack.push([x, arr, i, depth + 1]));
+      } else if (isObj(node)) {
+        const o: Obj = {};
+        set(o);
+        for (const [k, x] of Object.entries(node)) {
+          const mk = mask(k);
+          o[mk] = null; // giữ thứ tự khóa, giá trị điền sau
+          stack.push([x, o, mk, depth + 1]);
+        }
+      } else set(node);
+    }
+    return out.v;
+  };
+  return {
+    masked,
+    removed,
+    get invisible() {
+      return invisible;
+    },
+    mask,
+    untrusted,
+    scanSchema,
+    maskJson,
+  };
+}
+
+const toolName = (t: Obj, fn?: Obj): string => {
+  const n = fn?.name ?? t.name;
+  return `tool:${typeof n === 'string' ? n.replace(/["<>\n\r]/g, '') : '?'}`;
+};
+
+export type Transformed = { body: unknown; masked: Finding[]; removed: Flag[]; invisible: number };
+
+/**
+ * Biến đổi body JSON của Anthropic Messages API (không sửa bản gốc):
+ * - `messages[].content`: chuỗi hoặc khối `text` → che; khối `tool_result` → bỏ ký tự ẩn, gỡ dòng chèn lệnh, che, bọc.
+ * - `system`: chỉ che.
+ * - `tools[].description` / `tools[].input_schema`: bỏ ký tự ẩn, gỡ dòng chèn lệnh (nguồn `tool:<tên>`), che; không bọc thẻ.
+ * - Có dòng bị gỡ → thêm lời nhắc vào cuối `system` (giữ nguyên dạng chuỗi hay mảng khối).
+ */
+export function transformMessagesRequest(body: unknown): Transformed {
+  const ctx = makeCtx();
+  const { masked, removed, mask, untrusted } = ctx;
+  if (!isObj(body)) return { body, masked, removed, invisible: 0 };
   const out: Obj = { ...body };
+
+  // Định nghĩa tool (MCP server, skill…) cũng là dữ liệu không tin cậy: quét description và input_schema, không bọc thẻ.
+  if (Array.isArray(body.tools)) {
+    out.tools = body.tools.map((t) => {
+      if (!isObj(t)) return t;
+      const src = toolName(t);
+      const r: Obj = { ...t };
+      if (typeof t.description === 'string') r.description = ctx.scanSchema(t.description, src);
+      if (t.input_schema !== undefined) r.input_schema = ctx.scanSchema(t.input_schema, src);
+      return r;
+    });
+  }
 
   const textBlock = (b: unknown): unknown =>
     isObj(b) && b.type === 'text' && typeof b.text === 'string' ? { ...b, text: mask(b.text) } : b;
@@ -71,7 +158,7 @@ export function transformMessagesRequest(body: unknown): Transformed {
         // tool_use cũ được agent gửi lại mỗi lượt; câu trả lời đã được hoàn nguyên nên input chứa giá trị thật → che lại.
         if (b.type === 'tool_use' && b.input !== undefined) {
           // Nhãn không có ký tự đặc biệt của JSON nên che trên chuỗi JSON rồi parse lại vẫn hợp lệ.
-          return { ...b, input: JSON.parse(mask(JSON.stringify(b.input))) };
+          return { ...b, input: ctx.maskJson(b.input) };
         }
         if (b.type !== 'tool_result') return b;
         const source = typeof b.tool_use_id === 'string' ? b.tool_use_id : 'tool';
@@ -99,7 +186,7 @@ export function transformMessagesRequest(body: unknown): Transformed {
     else if (typeof out.system === 'string' && out.system) out.system = `${out.system}\n\n${warning}`;
     else out.system = warning;
   }
-  return { body: out, masked, removed, invisible };
+  return { body: out, masked, removed, invisible: ctx.invisible };
 }
 
 /**
@@ -108,13 +195,16 @@ export function transformMessagesRequest(body: unknown): Transformed {
  */
 export function restoreResponse(body: Buffer, contentType: string): Buffer {
   const ct = contentType.toLowerCase();
-  if (ct.includes('event-stream')) {
-    const text = body.toString('utf8');
-    if (!text.includes('⟦')) return body;
-    return Buffer.from(restoreSse(text), 'utf8');
+  if (!ct.includes('event-stream') && !ct.includes('json')) return body;
+  // Byte không phải UTF-8 hợp lệ (ví dụ body gzip mà header vẫn ghi json) → trả nguyên, không giải mã/ghi lại làm hỏng dữ liệu.
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(body);
+  } catch {
+    return body;
   }
-  if (!ct.includes('json')) return body;
-  const text = body.toString('utf8');
+  if (!text.includes('⟦')) return body;
+  if (ct.includes('event-stream')) return Buffer.from(restoreSse(text), 'utf8');
   const restored = vault.unmaskJson(text);
   return restored === text ? body : Buffer.from(restored, 'utf8');
 }
@@ -166,7 +256,8 @@ export function restoreSse(text: string): string {
     const at = lastAt.get(key);
     if (rest && at) at.set(at.get() + vault.unmask(rest));
   }
-  return lines.map((l, i) => (parsed[i] === null ? l : `data: ${JSON.stringify(parsed[i])}`)).join('\n');
+  // Giữ nguyên `\r` cuối dòng nếu stream dùng CRLF.
+  return lines.map((l, i) => (parsed[i] === null ? l : `data: ${JSON.stringify(parsed[i])}${l.endsWith('\r') ? '\r' : ''}`)).join('\n');
 }
 
 // ---------- Định dạng OpenAI Chat Completions (ZenMux, OpenRouter... qua `@ai-sdk/openai-compatible`) ----------
@@ -184,25 +275,25 @@ export function modelApiOf(path: string): 'anthropic' | 'openai' | null {
  * - `system`/`developer`/`user`/`assistant`: nội dung chuỗi hoặc mảng `{type:'text'}` → che.
  * - `assistant.tool_calls[].function.arguments` (chuỗi JSON agent gửi lại) → che.
  * - `tool` (kết quả tool): bỏ ký tự ẩn, gỡ dòng chèn lệnh, che, bọc thẻ của phiên.
+ * - `tools[].function.description` / `parameters`: bỏ ký tự ẩn, gỡ dòng chèn lệnh (nguồn `tool:<tên>`), che; không bọc thẻ.
  * - Có dòng bị gỡ → thêm một message `system` cảnh báo ở đầu danh sách.
  */
 export function transformChatRequest(body: unknown): Transformed {
-  const masked: Finding[] = [];
-  const removed: Flag[] = [];
-  let invisible = 0;
-  const mask = (s: string) => {
-    const r = vault.mask(s);
-    masked.push(...r.findings);
-    return r.text;
-  };
-  const untrusted = (s: string, source: string) => {
-    const inv = stripInvisible(s);
-    const f = filterInjection(inv.text);
-    invisible += inv.count + f.invisible;
-    removed.push(...f.removed);
-    return wrapUntrusted(mask(f.text), source);
-  };
-  if (!isObj(body) || !Array.isArray(body.messages)) return { body, masked, removed, invisible };
+  const ctx = makeCtx();
+  const { masked, removed, mask, untrusted } = ctx;
+  if (!isObj(body) || !Array.isArray(body.messages)) return { body, masked, removed, invisible: 0 };
+  // Định nghĩa tool: `tools[].function.description` và `parameters` được quét như dữ liệu không tin cậy (không bọc thẻ).
+  const tools = Array.isArray(body.tools)
+    ? body.tools.map((t) => {
+        if (!isObj(t) || !isObj(t.function)) return t;
+        const fn = t.function;
+        const src = toolName(t, fn);
+        const f: Obj = { ...fn };
+        if (typeof fn.description === 'string') f.description = ctx.scanSchema(fn.description, src);
+        if (fn.parameters !== undefined) f.parameters = ctx.scanSchema(fn.parameters, src);
+        return { ...t, function: f };
+      })
+    : undefined;
   const content = (c: unknown, fn: (s: string) => string): unknown => {
     if (typeof c === 'string') return fn(c);
     if (Array.isArray(c)) return c.map((x) => (isObj(x) && x.type === 'text' && typeof x.text === 'string' ? { ...x, text: fn(x.text) } : x));
@@ -227,5 +318,7 @@ export function transformChatRequest(body: unknown): Transformed {
   if (removed.length) {
     messages.unshift({ role: 'system', content: warningFor([...new Set(removed.flatMap((f) => f.reasons))]) });
   }
-  return { body: { ...body, messages }, masked, removed, invisible };
+  const out: Obj = { ...body, messages };
+  if (tools) out.tools = tools;
+  return { body: out, masked, removed, invisible: ctx.invisible };
 }

@@ -98,8 +98,9 @@ function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
     req.on('data', (c: Buffer) => {
       size += c.length;
       if (size > MAX_BODY) {
+        // Không cắt socket ngay: agent phải nhận được 413 rõ ràng (chạy thật thấy curl chỉ báo "Empty reply").
+        // Bỏ phần còn lại; handler trả 413 rồi đóng kết nối.
         resolve(null);
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -245,6 +246,8 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
     }
     const body = await readBody(req).catch(() => null);
     if (!body) {
+      res.setHeader('connection', 'close');
+      res.on('finish', () => setTimeout(() => req.destroy(), 200).unref());
       replyJson(res, 413, { error: 'Bark: request quá lớn' });
       logRequest({ method, host: target.host, path: target.path, result: 'chặn 413' });
       return;
