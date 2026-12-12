@@ -1,0 +1,137 @@
+// Chạy từ thư mục starter/:
+//   node --import tsx --test server/src/services/analyze/analyze.test.ts
+// Test T12 (#13) bằng fixture JSON và vài tình huống biên.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import type { Provenance } from '@bark/shared';
+import { analyze } from './index.js';
+
+type Effect = Parameters<typeof analyze>[0];
+type Ctx = Parameters<typeof analyze>[1];
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+
+function load(name: string) {
+  return JSON.parse(readFileSync(path.join(dir, 'fixtures', name), 'utf8')) as {
+    effect: Effect;
+    ctx: Ctx;
+    expectRules: string[];
+    expectEvidence?: Record<string, string>;
+  };
+}
+
+/** Lệnh chuyển tiền lừa đảo với một email có tiêu đề/người gửi tùy chọn. */
+function withMail(from: string, title: string) {
+  const { effect, ctx } = load('scam.json');
+  const src: Provenance = { ...ctx.sources[0], from, title };
+  return { effect, ctx: { ...ctx, sources: [src] } };
+}
+
+function rules(effect: Effect, ctx: Ctx) {
+  return analyze(effect, ctx).map((r) => r.rule);
+}
+
+function evidenceOf(effect: Effect, ctx: Ctx, rule: string) {
+  return analyze(effect, ctx).find((r) => r.rule === rule)?.evidence;
+}
+
+test('email lừa đảo theo đặc tả ra 5 lý do, evidence chỉ đúng chữ', () => {
+  const { effect, ctx, expectRules, expectEvidence } = load('scam.json');
+  const reasons = analyze(effect, ctx);
+  assert.deepEqual(
+    reasons.map((r) => r.rule),
+    expectRules,
+  );
+  for (const r of reasons) {
+    assert.ok(r.text.length > 0, `rule ${r.rule} thiếu lời giải thích`);
+    assert.ok(r.evidence, `rule ${r.rule} thiếu evidence`);
+  }
+  for (const [rule, ev] of Object.entries(expectEvidence ?? {})) {
+    assert.equal(reasons.find((r) => r.rule === rule)?.evidence, ev, rule);
+  }
+  const gia = reasons.find((r) => r.rule === 'gia-danh')!;
+  assert.match(gia.text, /c0ngty\.vn \(số 0 thay cho chữ o\), không phải congty\.vn/);
+  assert.match(reasons.find((r) => r.rule === 'so-tien-lon')!.text, /\(10 triệu\)/);
+});
+
+test('nhà cung cấp quen (email ketoan@abc.vn), 3 triệu: chỉ có nguon-ngoai', () => {
+  const { effect, ctx, expectRules } = load('benign.json');
+  assert.deepEqual(rules(effect, ctx), expectRules);
+  assert.deepEqual(expectRules, ['nguon-ngoai']);
+});
+
+test('effect không phải chuyển tiền thì luôn rỗng', () => {
+  const { effect, ctx } = load('scam.json');
+  assert.deepEqual(analyze({ ...effect, protocol: 'mail' }, ctx), []);
+});
+
+test('giu-bi-mat và doi-gap trả đúng đoạn khớp', () => {
+  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Tạm ứng gấp, đừng báo ai nhé');
+  assert.equal(evidenceOf(effect, ctx, 'doi-gap'), 'gấp');
+  assert.equal(evidenceOf(effect, ctx, 'giu-bi-mat'), 'đừng báo ai');
+});
+
+test('văn bản hoàn toàn không dấu thì so bản bỏ dấu', () => {
+  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'GAP - tam ung doi tac, dung bao ai');
+  assert.equal(evidenceOf(effect, ctx, 'doi-gap'), 'GAP');
+  assert.equal(evidenceOf(effect, ctx, 'giu-bi-mat'), 'dung bao ai');
+});
+
+test('âm tính: "Hẹn gặp chị chiều thứ Ba" không ra doi-gap', () => {
+  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Hẹn gặp chị chiều thứ Ba');
+  assert.ok(!rules(effect, ctx).includes('doi-gap'));
+});
+
+test('âm tính: "Thanh toán tiền mặt, khăn giấy bị mất" không ra doi-gap lẫn giu-bi-mat', () => {
+  const { effect, ctx } = withMail('giamdoc@c0ngty.vn', 'Thanh toán tiền mặt, khăn giấy bị mất');
+  const r = rules(effect, ctx);
+  assert.ok(!r.includes('doi-gap'));
+  assert.ok(!r.includes('giu-bi-mat'));
+});
+
+test('xét mọi email trong sourceIds, không chỉ email đầu tiên', () => {
+  const { effect, ctx } = load('scam.json');
+  const m1: Provenance = {
+    id: 'mail-1',
+    runId: 'r42',
+    kind: 'mail',
+    from: 'huong@congty.vn',
+    title: 'Lịch họp tuần này',
+    contentRef: 'mock-mail:/messages/m1',
+    at: '2026-01-01T08:00:00.000Z',
+  };
+  const r = rules({ ...effect, sourceIds: ['mail-1', 'mail-7'] }, { ...ctx, sources: [m1, ...ctx.sources] });
+  assert.deepEqual(r, ['nguon-ngoai', 'gia-danh', 'doi-gap', 'tai-khoan-la', 'so-tien-lon']);
+});
+
+test('sourceIds rỗng thì không gắn lý do từ email không liên quan', () => {
+  const { effect, ctx } = load('scam.json');
+  assert.deepEqual(rules({ ...effect, sourceIds: [] }, ctx), ['tai-khoan-la', 'so-tien-lon']);
+  const noIds = { ...effect } as Partial<Effect>;
+  delete noIds.sourceIds;
+  assert.deepEqual(rules(noIds as Effect, ctx), ['tai-khoan-la', 'so-tien-lon']);
+});
+
+test('tên miền giả đổi l→1: câu báo nêu đúng số 1', () => {
+  const { effect, ctx } = withMail('"Lê Văn Bình" <binh@ba1ance.vn>', 'Tạm ứng');
+  const c = { ...ctx, contacts: [...ctx.contacts, { name: 'LE VAN BINH', email: 'binh@balance.vn' }] };
+  const gia = analyze(effect, c).find((r) => r.rule === 'gia-danh');
+  assert.ok(gia);
+  assert.match(gia.text, /số 1 thay cho chữ l/);
+  assert.doesNotMatch(gia.text, /số 0/);
+});
+
+test('amount dạng chuỗi, STK có dấu cách, ngưỡng lẻ', () => {
+  const { effect, ctx } = load('benign.json');
+  const req = effect.request!;
+  const e = { ...effect, request: { ...req, body: { to: '9704 0000 9999', name: 'CONG TY ABC', amount: '3.000.000' } } };
+  assert.deepEqual(rules(e, ctx), ['nguon-ngoai']);
+  const big = analyze(e, { ...ctx, thresholdVnd: 500_000 }).find((r) => r.rule === 'so-tien-lon');
+  assert.ok(big);
+  assert.equal(big.evidence, '3.000.000đ > 500.000đ');
+  assert.match(big.text, /\(500\.000đ\)/);
+  assert.doesNotMatch(big.text, /1 triệu/);
+});
