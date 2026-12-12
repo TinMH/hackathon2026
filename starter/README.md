@@ -47,6 +47,14 @@ Mở trang duyệt hiện trong log (`http://localhost:5173/review/<runId>#t=…
 
 Chụp màn hình duyệt bằng cách mở trang duyệt của phiên `co-lan`; bảng số liệu đo 3 cấu hình lấy từ `npm run scenario -- measure` (ghi rõ cỡ mẫu trên slide).
 
+## Trước khi trình diễn
+
+1. Mở **Docker Desktop** trước, chờ báo “running” rồi mới chạy kịch bản.
+2. Chạy `npm run dev` trong **một terminal riêng và không đóng/ngắt nó suốt buổi**. Nếu terminal cha mất, server không gọi được `docker` (mã `3221225794`): agent không bị tạm dừng và nút Quay lại báo lỗi (#47).
+3. Dấu hiệu lỗi: log `[api]` có dòng `không tạm dừng được phiên` → Ctrl+C rồi chạy lại `npm run dev` trong terminal đó.
+4. Trước **mỗi** lần trình diễn: `npm run demo:reset`.
+5. Mở trang duyệt bằng nguyên link `#t=<ui-token>` do `bark run` in ra (xem mục Cài đặt ở trên); đừng mở `/review/<runId>` trần.
+
 ## Lệnh chính
 
 | Lệnh | Tác dụng |
