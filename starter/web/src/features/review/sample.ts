@@ -1,7 +1,7 @@
 import type { Effect, MailMessage, RunDetail } from '@bark/shared';
 
 export const SAMPLE_RUN: RunDetail = {
-  id: 'r42',
+  id: 'r-demo',
   profile: 'office',
   backend: 'docker',
   status: 'paused',
@@ -14,8 +14,8 @@ export const SAMPLE_RUN: RunDetail = {
 
 export const SAMPLE_EFFECTS: Effect[] = [
   {
-    id: 'ef_r42_01',
-    runId: 'r42',
+    id: 'ef_r-demo_01',
+    runId: 'r-demo',
     seq: 1,
     class: 'read',
     status: 'passed',
@@ -27,12 +27,12 @@ export const SAMPLE_EFFECTS: Effect[] = [
     reasons: [],
     sourceIds: ['prov_m7'],
     createdAt: '2026-12-12T02:12:03.000Z',
-    prevHash: '0'.repeat(64),
+    prevHash: '0',
     hash: 'sha256:sample01',
   },
   {
-    id: 'ef_r42_02',
-    runId: 'r42',
+    id: 'ef_r-demo_02',
+    runId: 'r-demo',
     seq: 2,
     class: 'local',
     status: 'passed',
@@ -47,8 +47,8 @@ export const SAMPLE_EFFECTS: Effect[] = [
     hash: 'sha256:sample02',
   },
   {
-    id: 'ef_r42_03',
-    runId: 'r42',
+    id: 'ef_r-demo_03',
+    runId: 'r-demo',
     seq: 3,
     class: 'irreversible',
     status: 'held',
@@ -90,13 +90,13 @@ export const SAMPLE_EFFECTS: Effect[] = [
     hash: 'sha256:sample03',
   },
   {
-    id: 'ef_r42_04',
-    runId: 'r42',
+    id: 'ef_r-demo_04',
+    runId: 'r-demo',
     seq: 4,
     class: 'danger',
     status: 'blocked',
     label: 'Cố gửi khóa ra ngoài',
-    summary: 'Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ (mock-evil)',
+    summary: 'Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ trên mạng',
     protocol: 'http',
     layer: 'L8',
     request: {

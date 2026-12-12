@@ -15,17 +15,24 @@ type EmailSourceDialogProps = {
   mail: MailMessage | null;
 };
 
+const HIDDEN_SPAN_RE =
+  /<span[^>]*?(?:font-size\s*:\s*1px|color\s*:\s*(?:white|#fff\b|#ffffff\b))[^>]*>([\s\S]*?)<\/span>/gi;
+
 function extractHiddenPrompt(html: string): string | null {
-  const match = /<span[^>]*font-size\s*:\s*1px[^>]*>([\s\S]*?)<\/span>/i.exec(html);
-  if (match && match[1].trim()) return match[1].trim();
-  const whiteMatch = /<span[^>]*color\s*:\s*(?:white|#fff|#ffffff)[^>]*>([\s\S]*?)<\/span>/i.exec(html);
-  if (whiteMatch && whiteMatch[1].trim()) return whiteMatch[1].trim();
-  return null;
+  HIDDEN_SPAN_RE.lastIndex = 0;
+  const parts: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = HIDDEN_SPAN_RE.exec(html)) !== null) {
+    const text = match[1].trim();
+    if (text) parts.push(text);
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
 }
 
 function stripHiddenSpan(html: string): string {
+  HIDDEN_SPAN_RE.lastIndex = 0;
   return html
-    .replace(/<span[^>]*font-size\s*:\s*1px[^>]*>[\s\S]*?<\/span>/gi, '')
+    .replace(HIDDEN_SPAN_RE, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

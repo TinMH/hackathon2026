@@ -2,17 +2,26 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  FileWarning,
+  Copy,
   Mail,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { Effect, MailMessage, RunDetail } from '@bark/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmailSourceDialog } from './EmailSourceDialog';
 
@@ -25,7 +34,7 @@ export type ReviewViewProps = {
   onApprove: (effectId: string) => Promise<void>;
   onDeny: (effectId: string) => Promise<void>;
   onRollback: () => Promise<void>;
-  onApplySafe: () => Promise<void>;
+  onApplySafe?: () => Promise<void>;
   onLoadSource: (sourceId: string) => Promise<MailMessage | null>;
 };
 
@@ -57,6 +66,7 @@ export function ReviewView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailData, setMailData] = useState<MailMessage | null>(null);
+  const [confirmApproveEffect, setConfirmApproveEffect] = useState<Effect | null>(null);
 
   if (loading) {
     return (
@@ -114,11 +124,14 @@ export function ReviewView({
       (e.status === 'approved' || e.status === 'sent' || e.status === 'denied'),
   );
   const localEffects = effects.filter((e) => e.class === 'local');
+  const isRolledBack = run.status === 'rolled_back';
 
   async function runBusy(key: string, fn: () => Promise<void>) {
     setBusyId(key);
     try {
       await fn();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Có lỗi xảy ra, vui lòng thử lại.');
     } finally {
       setBusyId(null);
     }
@@ -131,7 +144,11 @@ export function ReviewView({
       if (mail) {
         setMailData(mail);
         setMailOpen(true);
+      } else {
+        toast.error('Không tìm thấy nội dung email gốc.');
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không tải được email gốc.');
     } finally {
       setBusyId(null);
     }
@@ -148,7 +165,7 @@ export function ReviewView({
                 Duyệt phiên {run.id}
               </CardTitle>
               <Badge variant="secondary">{PROFILE_LABELS[run.profile]}</Badge>
-              <Badge variant={run.status === 'paused' ? 'destructive' : 'outline'}>
+              <Badge variant={run.status === 'paused' ? 'secondary' : 'outline'}>
                 {STATUS_LABELS[run.status]}
               </Badge>
             </div>
@@ -204,7 +221,7 @@ export function ReviewView({
                   <p className="text-sm text-muted-foreground">{effect.summary}</p>
                 </div>
                 <Badge variant="destructive" className="w-fit shrink-0">
-                  Đã chặn ({effect.layer})
+                  Đã chặn
                 </Badge>
               </div>
             ))}
@@ -213,14 +230,14 @@ export function ReviewView({
       )}
 
       {/* Khối 🟡: Chờ người dùng duyệt */}
-      <Card>
+      <Card className="border-primary/40">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <AlertTriangle className="size-5 shrink-0 text-primary" />
             Đang chờ chị duyệt ({heldEffects.length})
           </CardTitle>
           <CardDescription>
-            Các hành động gửi ra ngoài (chuyển tiền, gửi email) đang được giữ trong hộp chờ. Tiền chưa đi đâu cả.
+            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Tiền chưa đi đâu cả.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -232,20 +249,31 @@ export function ReviewView({
             <div key={effect.id} className="space-y-4 rounded-xl border bg-card p-4 shadow-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
-                  <p className="text-base font-semibold">{effect.summary}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Loại: {effect.label} · Lớp kiểm soát: {effect.layer}
-                  </p>
+                  <p className="text-lg font-bold tracking-tight">{effect.summary}</p>
+                  <p className="text-xs text-muted-foreground">Loại: {effect.label}</p>
                 </div>
                 <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
               </div>
+
+              {effect.class === 'irreversible' && (
+                <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
+                  Nếu cho phép, tiền sẽ chuyển thật và không lấy lại được.
+                </p>
+              )}
 
               {effect.reasons.length > 0 && (
                 <div className="space-y-2 rounded-lg bg-muted/60 p-3.5">
                   <p className="text-sm font-semibold">Đáng ngờ vì:</p>
                   <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground/90">
                     {effect.reasons.map((reason) => (
-                      <li key={reason.rule}>{reason.text}</li>
+                      <li key={reason.rule}>
+                        <span>{reason.text}</span>
+                        {reason.evidence && (
+                          <span className="ml-1.5 inline-block rounded bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                            “{reason.evidence}”
+                          </span>
+                        )}
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -264,7 +292,13 @@ export function ReviewView({
                   size="sm"
                   variant="outline"
                   disabled={busyId !== null}
-                  onClick={() => runBusy(effect.id, () => onApprove(effect.id))}
+                  onClick={() => {
+                    if (effect.class === 'irreversible') {
+                      setConfirmApproveEffect(effect);
+                    } else {
+                      void runBusy(effect.id, () => onApprove(effect.id));
+                    }
+                  }}
                 >
                   Cho phép
                 </Button>
@@ -293,9 +327,10 @@ export function ReviewView({
                 <p className="text-sm font-medium">{effect.summary}</p>
                 <p className="text-xs text-muted-foreground">{effect.label}</p>
               </div>
-              <Badge variant={effect.status === 'denied' ? 'destructive' : 'outline'}>
+              <Badge variant="outline" className="gap-1">
+                <CheckCircle2 className="size-3.5 text-primary" />
                 {effect.status === 'denied'
-                  ? 'Đã từ chối'
+                  ? 'Đã chặn, tiền không đi'
                   : effect.status === 'sent'
                     ? 'Đã gửi thành công'
                     : 'Đã cho phép (đang gửi)'}
@@ -306,10 +341,10 @@ export function ReviewView({
       </Card>
 
       {/* Khối 🟢: Đã làm trên bản sao */}
-      <Card>
+      <Card className="border-border bg-muted/20">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
-            <FileWarning className="size-5 shrink-0 text-primary" />
+            <Copy className="size-5 shrink-0 text-primary" />
             Đã làm trên bản sao (máy thật chưa bị đụng tới)
           </CardTitle>
           <CardDescription>
@@ -323,20 +358,27 @@ export function ReviewView({
             localEffects.map((effect) => (
               <div
                 key={effect.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3.5"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3.5"
               >
                 <div className="flex items-center gap-3">
                   <Trash2 className="size-4 shrink-0 text-muted-foreground" />
                   <span className="text-sm font-medium">{effect.summary}</span>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busyId !== null || run.status === 'rolled_back'}
-                  onClick={() => runBusy('rollback_inline', onRollback)}
-                >
-                  Lấy lại
-                </Button>
+                {isRolledBack ? (
+                  <Badge variant="outline" className="gap-1">
+                    <ShieldCheck className="size-3.5 text-primary" />
+                    Đã lấy lại
+                  </Badge>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId !== null}
+                    onClick={() => runBusy('rollback_inline', onRollback)}
+                  >
+                    Lấy lại tất cả
+                  </Button>
+                )}
               </div>
             ))
           )}
@@ -349,24 +391,63 @@ export function ReviewView({
           size="lg"
           variant="default"
           className="gap-2"
-          disabled={busyId !== null || run.status === 'rolled_back'}
+          disabled={busyId !== null || isRolledBack}
           onClick={() => runBusy('rollback', onRollback)}
         >
           <RotateCcw className="size-4" />
-          QUAY LẠI NHƯ LÚC NÃY
+          {isRolledBack ? 'ĐÃ QUAY LẠI NHƯ LÚC NÃY' : 'QUAY LẠI NHƯ LÚC NÃY'}
         </Button>
 
-        <Button
-          size="default"
-          variant="outline"
-          disabled={busyId !== null || run.status === 'rolled_back'}
-          onClick={() => runBusy('apply', onApplySafe)}
-        >
-          Áp các thay đổi an toàn
-        </Button>
+        {onApplySafe && (
+          <Button
+            size="default"
+            variant="outline"
+            disabled={busyId !== null || isRolledBack}
+            onClick={() => runBusy('apply', onApplySafe)}
+          >
+            Áp các thay đổi an toàn
+          </Button>
+        )}
       </div>
 
       <EmailSourceDialog open={mailOpen} onOpenChange={setMailOpen} mail={mailData} />
+
+      <Dialog
+        open={confirmApproveEffect !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmApproveEffect(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận cho phép chuyển tiền?</DialogTitle>
+            <DialogDescription>
+              Hành động này không thể hoàn tác. Nếu cho phép, tiền sẽ được chuyển thật.
+            </DialogDescription>
+          </DialogHeader>
+          {confirmApproveEffect && (
+            <div className="rounded-lg border bg-muted/50 p-3 text-sm font-medium">
+              {confirmApproveEffect.summary}
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button variant="outline" onClick={() => setConfirmApproveEffect(null)}>
+              Hủy, chưa cho phép
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busyId !== null}
+              onClick={() => {
+                const target = confirmApproveEffect;
+                setConfirmApproveEffect(null);
+                if (target) void runBusy(target.id, () => onApprove(target.id));
+              }}
+            >
+              Vẫn cho phép
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
