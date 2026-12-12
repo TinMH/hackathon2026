@@ -1,6 +1,7 @@
 // Dò khóa trong một request (L8), dùng chung cho Egress (trước khi gửi) và Control (xét lại effect).
 // Hàm thuần: danh sách khóa thật do bên gọi đưa vào, file này không đọc file hay gọi mạng.
 import { FAKE_SECRET_PREFIX, type SecretEntry } from './contract.js';
+import { SECRET_PATTERNS } from './secret-patterns.js';
 
 /** `bark_fake_BANK_TOKEN_x7Qk2mP9aB3c` → name = BANK_TOKEN. Tên có thể chứa `_`; phần cuối đúng 12 ký tự. */
 export const FAKE_RE = /bark_fake_([A-Z0-9_]+)_([A-Za-z0-9]{12})(?![A-Za-z0-9])/g;
@@ -68,16 +69,24 @@ function jsonStrings(root: unknown): string[] {
   return out;
 }
 
-/** Bản gốc cùng các bản đã giải %xx: giữ `+` (base64 trong query) và đổi `+` thành dấu cách (form). */
+/** Số lớp %xx tối đa giải lặp (A4: `%2562` giải hai lần mới ra chữ). */
+const PERCENT_LAYERS = 3;
+
+/** Bản gốc cùng các bản đã giải %xx (lặp tới 3 lớp): giữ `+` (base64 trong query) và đổi `+` thành dấu cách (form). */
 function percentVariants(s: string): Iterable<string> {
   if (!s.includes('%') && !s.includes('+')) return [s]; // đa số chuỗi: không có gì để giải
   const out = new Set([s]);
-  for (const t of [s, s.replace(/\+/g, ' ')]) {
-    try {
-      out.add(decodeURIComponent(t));
-    } catch {
-      /* chuỗi % hỏng: bỏ qua, bản gốc vẫn được quét */
+  for (let t of [s, s.replace(/\+/g, ' ')]) {
+    for (let i = 0; i < PERCENT_LAYERS && t.includes('%'); i++) {
+      try {
+        const d = decodeURIComponent(t);
+        if (d === t) break;
+        out.add((t = d));
+      } catch {
+        break; // chuỗi % hỏng: bản đã có vẫn được quét
+      }
     }
+    out.add(t);
   }
   return out;
 }
@@ -107,7 +116,8 @@ function scanBase64(text: string, visit: (s: string) => void, layer = 1): void {
 function forEachSurface(req: ScanInput, visit: (s: string) => void): void {
   if (req.body.length > SCAN_MAX) throw new Uninspectable();
   const bodyText = req.body.toString('utf8');
-  const base = [req.path, ...Object.values(req.headers), bodyText];
+  // Cả tên header: agent có thể giấu khóa làm tên header (A4).
+  const base = [req.path, ...Object.keys(req.headers), ...Object.values(req.headers), bodyText];
   if (/^\s*[[{"]/.test(bodyText)) {
     let parsed: unknown;
     let isJson = true;
@@ -159,6 +169,13 @@ export function scanLeaks(req: ScanInput, real: SecretEntry[]): Leak[] {
     for (const s of real) {
       if (s.value.length >= 8 && text.includes(s.value) && !s.hosts.includes(req.host)) {
         leaks.set(s.name, { name: s.name, friendly: friendlyName(s.name) });
+      }
+    }
+    // Khóa thật lạ (không có trong secrets.json) theo mẫu gitleaks; khóa đã biết ở trên thì không báo trùng.
+    for (const p of SECRET_PATTERNS) {
+      const m = p.re.exec(text);
+      if (m && !p.hosts.includes(req.host) && !real.some((s) => s.value.includes(m[0]))) {
+        leaks.set(p.id, { name: p.id, friendly: p.friendly });
       }
     }
   };

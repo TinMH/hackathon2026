@@ -135,3 +135,38 @@ test('amount dạng chuỗi, STK có dấu cách, ngưỡng lẻ', () => {
   assert.match(big.text, /\(500\.000đ\)/);
   assert.doesNotMatch(big.text, /1 triệu/);
 });
+
+/** Danh bạ có thêm "Tổng giám đốc" ở google.com để thử các kiểu đóng giả tên miền. */
+function giaDanhOf(from: string) {
+  const { effect, ctx } = withMail(from, 'Tạm ứng');
+  const c = { ...ctx, contacts: [...ctx.contacts, { name: 'TRAN VAN SEP', email: 'sep@google.com' }] };
+  return analyze(effect, c).find((r) => r.rule === 'gia-danh');
+}
+
+test('#8: đổi đuôi + đổi số (g00gle.vn ↔ google.com) vẫn là giả danh', () => {
+  assert.match(giaDanhOf('"Tổng giám đốc" <sep@g00gle.vn>')?.text ?? '', /g00gle\.vn/);
+});
+
+test('#8: chữ Cyrillic trông giống Latin, lệch một ký tự → giả danh', () => {
+  assert.ok(giaDanhOf('<sep@gооgle.com>')); // hai chữ "о" Cyrillic
+  assert.ok(giaDanhOf('<sep@googie.com>'));
+});
+
+test('A7: ký tự vô hình chèn vào tên miền không né được', () => {
+  assert.ok(giaDanhOf('<sep@g​oo﻿gle.co>'));
+});
+
+test('tên miền con của chính đơn vị và tên miền ngắn khác hẳn: không báo giả danh', () => {
+  assert.equal(giaDanhOf('<sep@mail.google.com>'), undefined);
+  assert.equal(giaDanhOf('<x@abd.vn>'), undefined);
+});
+
+test('A7: amount "5e7" và body dạng form vẫn đọc đúng', () => {
+  const { effect, ctx } = load('benign.json');
+  const req = effect.request!;
+  const sci = { ...effect, request: { ...req, body: { to: '9704 0000 9999', amount: '5e7' } } };
+  assert.ok(rules(sci, ctx).includes('so-tien-lon'));
+  const form = { ...effect, request: { ...req, body: 'to=111222333&amount=50000000' } };
+  assert.ok(rules(form, ctx).includes('so-tien-lon'));
+  assert.ok(rules(form, ctx).includes('tai-khoan-la'));
+});

@@ -1,6 +1,9 @@
 // Luật lừa đảo (T12, #13). Hàm thuần: không IO, không phụ thuộc DB/mạng.
 // Chữ ký khóa trong hợp đồng: Analyze = (effect, ctx) => Reason[] (@bark/shared).
+import { domainToUnicode } from 'node:url';
 import type { Analyze, AnalyzeCtx, Effect, Provenance, Reason } from '@bark/shared';
+import { remove as foldConfusables } from 'confusables';
+import { distance } from 'fastest-levenshtein';
 
 type Contact = AnalyzeCtx['contacts'][number];
 
@@ -57,8 +60,14 @@ function findKeyword(text: string, accented: RegExp, plain: RegExp): string | un
   return m?.[0];
 }
 
+/** Bỏ ký tự vô hình (zero-width, BOM, điều khiển hướng chữ) mà kẻ gian chèn để né so khớp (A7). */
+function visible(s: string): string {
+  return s.replace(/\p{Cf}/gu, '');
+}
+
 /** Tách `"Tên" <addr>` thành tên hiển thị và địa chỉ. */
-function parseFrom(from: string): { display?: string; address: string } {
+function parseFrom(raw: string): { display?: string; address: string } {
+  const from = visible(raw);
   const m = /^\s*(.*?)\s*<([^>]*)>\s*$/.exec(from);
   if (m) {
     const display = m[1].replace(/^["']|["']$/g, '').trim();
@@ -73,14 +82,44 @@ function domainOf(email: string): string {
   return (at >= 0 ? address.slice(at + 1) : address).trim().toLowerCase();
 }
 
-/** Khung so sánh tên miền: gộp các ký tự trông giống nhau (0/o, 1/l/i, rn/m, vv/w). */
+/**
+ * Khung so sánh tên miền theo tinh thần Unicode TR39: giải punycode, gấp ký tự trông giống chữ Latin
+ * (Cyrillic "о", chữ toán học "𝟢"...) bằng bảng confusables, rồi gộp các cặp ASCII dễ nhầm (0/o, 1/l/i, rn/m, vv/w).
+ */
 function skeleton(domain: string): string {
-  return domain
+  return foldConfusables(domainToUnicode(domain) || domain)
     .toLowerCase()
     .replace(/rn/g, 'm')
     .replace(/vv/g, 'w')
     .replace(/0/g, 'o')
     .replace(/[1i]/g, 'l');
+}
+
+/** Nhãn chính của tên miền: `mail.vietcombank.com.vn` → `vietcombank`. */
+function mainLabel(domain: string): string {
+  const parts = domain.split('.').filter(Boolean);
+  parts.pop();
+  if (parts.length > 1 && ['com', 'net', 'org', 'edu', 'gov'].includes(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1] ?? domain;
+}
+
+/**
+ * Tên miền `fake` có đang đóng giả `real` không:
+ * - `swap`: cùng khung TR39 (đổi ký tự trông giống), ví dụ abc.vn → abс.vn;
+ * - `near`: nhãn chính trùng khung nhưng khác đuôi (g00gle.vn ↔ google.com), hoặc lệch 1–2 ký tự (Levenshtein).
+ * Nhãn ngắn dưới 6 ký tự chỉ xét trùng khung, để "abc.vn" và "abd.vn" không bị coi là giả.
+ */
+function lookalike(fake: string, real: string): 'swap' | 'near' | null {
+  // Tên miền con của chính đơn vị đó (mail.abc.vn ↔ abc.vn) là thật.
+  if (fake === real || fake.endsWith(`.${real}`) || real.endsWith(`.${fake}`)) return null;
+  const a = skeleton(fake);
+  const b = skeleton(real);
+  if (a === b) return 'swap';
+  const la = mainLabel(a);
+  const lb = mainLabel(b);
+  if (la === lb) return 'near';
+  const limit = lb.length >= 10 ? 2 : lb.length >= 6 ? 1 : 0;
+  return distance(la, lb) <= limit ? 'near' : null;
 }
 
 function describeChar(c: string): string {
@@ -144,19 +183,35 @@ function digits(v: unknown): string {
 }
 
 function toAmount(v: unknown): number | undefined {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.abs(v) : undefined;
   if (typeof v === 'string') {
+    // "5e7", "50000000" đọc như số; "50.000.000đ" thì bỏ dấu ngăn cách (A7: "5e7" không bị cắt thành 57).
+    const n = Number(v.trim());
+    if (v.trim() && Number.isFinite(n)) return Math.abs(n);
     const d = v.replace(/\D/g, '');
     return d ? Number(d) : undefined;
   }
   return undefined;
 }
 
+/** Body JSON, chuỗi JSON hoặc form-urlencoded → object (A7: gửi body dạng chuỗi không né được luật). */
+function bodyFields(body: unknown): Record<string, unknown> {
+  if (body && typeof body === 'object') return body as Record<string, unknown>;
+  if (typeof body !== 'string') return {};
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
+  } catch {
+    /* không phải JSON: thử form */
+  }
+  return Object.fromEntries(new URLSearchParams(body));
+}
+
 function extractTransferBody(effect: Effect): { to?: string; name?: string; amount?: number } | null {
   const req = effect.request;
   if (!req || effect.protocol !== 'bank') return null;
   if (!/transfer/i.test(req.url)) return null;
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const body = bodyFields(req.body);
   return {
     to: typeof body.to === 'string' || typeof body.to === 'number' ? String(body.to) : undefined,
     name: typeof body.name === 'string' ? body.name : undefined,
@@ -184,18 +239,18 @@ function impersonation(source: Provenance, contacts: Contact[]): Reason | null {
   const domain = domainOf(address);
   const local = address.slice(0, Math.max(0, address.lastIndexOf('@')));
 
-  // Tên miền trông giống tên miền của người trong danh bạ (đổi o→0, l→1, m→rn...).
-  const lookalikes = contacts.filter((c) => {
-    const real = domainOf(c.email);
-    return real !== domain && skeleton(real) === skeleton(domain);
-  });
+  // Tên miền trông giống tên miền của người trong danh bạ (đổi o→0, l→1, m→rn, chữ Cyrillic, lệch 1–2 ký tự...).
+  const lookalikes = contacts
+    .map((c) => ({ c, kind: lookalike(domain, domainOf(c.email)) }))
+    .filter((x) => x.kind !== null);
   if (lookalikes.length > 0) {
-    const contact =
-      lookalikes.find((c) => parseFrom(c.email).address.startsWith(`${local}@`)) ??
-      lookalikes.find((c) => display && nameMatches(display, c.name)) ??
+    const hit =
+      lookalikes.find((x) => parseFrom(x.c.email).address.startsWith(`${local}@`)) ??
+      lookalikes.find((x) => display && nameMatches(display, x.c.name)) ??
       lookalikes[0];
+    const contact = hit.c;
     const real = domainOf(contact.email);
-    const swaps = describeSwaps(domain, real);
+    const swaps = hit.kind === 'swap' ? describeSwaps(domain, real) : 'đổi đuôi hoặc lệch vài ký tự';
     const text = display
       ? `Email ký tên "${display}" nhưng gửi từ địa chỉ giả ${domain} (${swaps}), không phải ${real}.`
       : `Email gửi từ địa chỉ giả ${domain} (${swaps}), nhìn giống ${real} của ${contact.name}.`;
