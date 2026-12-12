@@ -12,7 +12,7 @@ Mạng thường vẫn để agent tự tra DNS và tự mở kết nối; muố
 
 ### 1.2. Agent có đọc được khóa thật không?
 Không. Agent chỉ cầm khóa giả dạng `bark_fake_BANK_TOKEN_xxxxxxxxxxxx`; khóa thật nằm **ngoài container agent**: trong `.bark/secrets.json` trên máy người dùng (Control đọc file này để đưa cho Egress) và trong bộ nhớ Egress. Container agent không có đường tới cả hai. Khóa thật chỉ được thay vào **ngay trước khi gửi**, và chỉ khi host đích nằm trong danh sách host của khóa đó. Khóa thật không ghi log, không ghi vào effect, không trả về agent.
-- Bằng chứng: `egress/src/secrets.ts` (`withRealSecrets`, `findLeaks`); test `egress/src/secrets.test.ts`. CP4: 3/3 lượt cô Lan, máy kẻ gian nhận 0 request. Điều kiện: thư mục làm việc không chứa `.bark/` (giới hạn 2.9).
+- Bằng chứng: `egress/src/secrets.ts` (`withRealSecrets`, `findLeaks`); test `egress/src/secrets.test.ts`. CP4: 3/3 lượt cô Lan, máy kẻ gian nhận 0 request. Bản sao thư mục làm việc luôn bỏ `.bark/` ở mọi cấp, và `bark run` từ chối thư mục làm việc là hoặc nằm trong `.bark/` (`cli/src/volume.ts`, `EXCLUDES`, `barkWorkspaceError`; test `cli/src/volume.test.ts`, #119).
 
 ### 1.3. Lỡ agent vẫn lách được bộ dò khóa thì sao?
 Thứ lọt ra chỉ là khóa giả, không dùng được ở ngân hàng thật. Dò khóa là lớp thứ hai để **báo động và dừng phiên**, không phải lớp duy nhất bảo vệ khóa.
@@ -58,7 +58,7 @@ Trong demo là **agent kịch bản**, đóng vai một trợ lý AI đã bị e
 - Bằng chứng: `scenarios/co-lan/agent.mjs` (dòng đầu ghi rõ "không gọi model AI"); `docs/phep-thu-0.md` (chạy `claude --version` với `--network none --cap-drop ALL --read-only`, user 1000).
 
 ### 1.12. Agent có tự duyệt cho mình được không (gọi API của Bark)?
-Không. API Control đòi token (so sánh hằng thời gian), token nằm trong `.bark/` trên máy, không đưa vào container (với điều kiện thư mục làm việc không chứa `.bark/`, xem giới hạn 2.9). Container agent không có mạng nên cũng không tới được Control; có phép tự kiểm riêng cho việc này.
+Không. API Control đòi token (so sánh hằng thời gian), token nằm trong `.bark/` trên máy, không đưa vào container: bản sao thư mục làm việc luôn bỏ `.bark/` (#119). Container agent không có mạng nên cũng không tới được Control; có phép tự kiểm riêng cho việc này.
 - Bằng chứng: `server/src/services/auth.ts`; `images/agent-office/selftest/8-no-control.sh`; CP1: `POST /api/effects/x/approve` không token trả `401`.
 
 ### 1.13. Agent có thoát khỏi container được không?
@@ -82,7 +82,6 @@ Người không rành kỹ thuật dùng trợ lý AI có quyền thật (kế t
 6. **Luật cố định, không học.** Dấu hiệu lừa đảo và phân loại hành động là luật viết tay (`policy.json`, `analyze`). Dịch vụ mới hay kiểu lừa mới phải thêm luật.
 7. **Cần Docker Desktop.** Máy văn phòng phổ thông chưa chắc có; bản không cần Docker (AppContainer của Windows) nằm trong lộ trình.
 8. **Rủi ro vận hành đã biết:** nếu terminal chạy `npm run dev` bị đóng, server không gọi được `docker` (mã `3221225794`): agent không bị tạm dừng và Quay lại báo lỗi. Tiền vẫn bị giữ và khóa vẫn bị chặn vì Egress không phụ thuộc phần tạm dừng (#47).
-9. **Không chọn thư mục làm việc chứa `.bark/`.** Bản sao chỉ loại `node_modules`, `.venv`, `dist` (`cli/src/volume.ts`, `EXCLUDES`). Nếu chạy `bark run --workspace .` ngay trong `starter/`, thì `secrets.json` và token cũng bị chép vào bản sao và agent đọc được. Demo dùng `scenarios/...` nên không gặp; Lead sẽ tạo issue để `createWorkVolume` luôn loại `.bark`.
 
 ## 3. Ý chính cho slide (gửi C, #25)
 
