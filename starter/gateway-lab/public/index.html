@@ -463,7 +463,7 @@ function refreshHist() {
 }
 
 $('bRun').onclick = async () => {
-  if (!ST?.egress.running) return toast('Egress chưa chạy: bấm "Bật Egress" trước.');
+  if (!ST?.images.egress) return toast('Chưa có image bark/egress:1: chạy npm run images -- egress.');
   const perm = $('perm').value === 'ask' ? { bash: 'ask', edit: 'ask' } : $('perm').value === 'deny' ? { bash: 'deny' } : undefined;
   try {
     $('bRun').disabled = true;

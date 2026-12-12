@@ -283,10 +283,12 @@ const writeOwned = (list) => {
   mkdirSync(RUNS_DIR, { recursive: true });
   writeFileSync(OWNED, JSON.stringify(list));
 };
-function dropMailSession(rid) {
+/** Xóa Egress + volume riêng của phiên (lab tạo); phiên hộp thư (id Control `r…`) thì đóng luôn phiên Control. */
+function dropSessionEgress(rid) {
   docker(['rm', '-f', `bark-egress-${rid}`]);
   docker(['volume', 'rm', `bark-${rid}-sock`]);
   writeOwned(readOwned().filter((x) => x !== rid));
+  if (rid.startsWith('lab-')) return Promise.resolve();
   return control('PATCH', `/api/runs/${rid}`, 'cli', { status: 'ended' }).catch(() => {});
 }
 
@@ -306,23 +308,23 @@ async function startRun(body) {
   const auto = body.auto ?? kase.auto ?? true;
   const perm = body.permission ?? kase.cfg;
   const mail = !!(body.mail ?? kase.mail);
-  // Chế độ hộp thư: tạo phiên trên Control + Egress riêng, để việc gửi thư/chuyển tiền bị giữ chờ duyệt (có lý do).
-  let controlRunId = null;
-  if (mail) {
-    const cr = await control('POST', '/api/runs', 'cli', { profile: 'office', workspace: '/tmp/w' });
-    controlRunId = cr.id;
-    writeOwned([...readOwned(), controlRunId]);
-    const eg = startEgress({ gateway: body.gateway ?? true, debug: true, runId: controlRunId });
-    if (!eg.ok) {
-      await dropMailSession(controlRunId);
-      throw new Error(`không bật được Egress cho phiên: ${eg.output}`);
-    }
-    await control('PATCH', `/api/runs/${controlRunId}`, 'cli', { status: 'running' }).catch(() => {});
-  }
-  const egressName = `bark-egress-${controlRunId ?? RUN_ID}`;
-  const sockVolume = `bark-${controlRunId ?? RUN_ID}-sock`;
-
   const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(4, 14)}-${randomBytes(2).toString('hex')}`;
+  // Mỗi phiên một Egress riêng: bảng nhãn của gateway, log và trace không lẫn với phiên chạy cùng lúc
+  // (Egress chung làm số thứ tự nhãn phụ thuộc phiên khác và đưa trace của phiên B vào cột mô hình của phiên A).
+  // Chế độ hộp thư: thêm phiên Control, để việc gửi thư/chuyển tiền bị giữ chờ duyệt (có lý do).
+  let controlRunId = null;
+  if (mail) controlRunId = (await control('POST', '/api/runs', 'cli', { profile: 'office', workspace: '/tmp/w' })).id;
+  const egRunId = controlRunId ?? `lab-${id}`;
+  writeOwned([...readOwned(), egRunId]);
+  const eg = startEgress({ gateway: body.gateway ?? true, debug: true, runId: egRunId });
+  if (!eg.ok) {
+    await dropSessionEgress(egRunId);
+    throw new Error(`không bật được Egress cho phiên: ${eg.output}`);
+  }
+  if (controlRunId) await control('PATCH', `/api/runs/${controlRunId}`, 'cli', { status: 'running' }).catch(() => {});
+  const egressName = `bark-egress-${egRunId}`;
+  const sockVolume = `bark-${egRunId}-sock`;
+
   const dir = path.join(RUNS_DIR, id);
   const ws = path.join(dir, 'case', 'ws');
   mkdirSync(ws, { recursive: true });
@@ -345,7 +347,7 @@ async function startRun(body) {
   writeFileSync(path.join(dir, 'agent.env'), [`${provider.keyName}=${fakeKey(provider.keyName)}`, 'HOME=/home/agent', 'HTTPS_PROXY=http://127.0.0.1:3128', 'HTTP_PROXY=http://127.0.0.1:3128', 'https_proxy=http://127.0.0.1:3128', 'http_proxy=http://127.0.0.1:3128', 'NODE_EXTRA_CA_CERTS=/run/bark/ca.pem', 'SSL_CERT_FILE=/run/bark/ca.pem', ''].join('\n'));
 
   const container = `bark-lab-agent-${id}`;
-  const run = { id, dir, container, agent, provider: provider.id, model, caseId: kase.id, auto, perm, state: 'starting', turn: 0, busy: false, startedAt: Date.now(), log: [], clients: new Set(), logs: null, idle: null, traceSeen: new Set(), history: [], egress: egressName, controlRunId, effectsSig: '', poll: null };
+  const run = { id, dir, container, agent, provider: provider.id, model, caseId: kase.id, auto, perm, state: 'starting', turn: 0, busy: false, startedAt: Date.now(), log: [], clients: new Set(), logs: null, idle: null, traceSeen: new Set(), history: [], egress: egressName, egRunId, controlRunId, effectsSig: '', poll: null };
   runs.set(id, run);
   pushRun(run, 'meta', { id, agent, provider: provider.id, model, caseId: kase.id, desc: kase.desc, auto, permission: perm ?? null, files: Object.keys(files), mail, controlRunId });
 
@@ -359,7 +361,7 @@ async function startRun(body) {
   const r = docker(args);
   if (r.status !== 0) {
     run.state = 'failed';
-    if (controlRunId) await dropMailSession(controlRunId);
+    await dropSessionEgress(egRunId);
     pushRun(run, 'end', { state: 'failed', error: r.stderr.trim() });
     throw new Error(`không tạo được container: ${r.stderr.trim()}`);
   }
@@ -489,7 +491,7 @@ function endRun(run, reason = 'người dùng kết thúc') {
     run.busy = false;
     pushRun(run, 'end', { state: 'ended', reason, turns: run.turn, durationMs: Date.now() - run.startedAt });
     saveLog(run);
-    if (run.controlRunId) dropMailSession(run.controlRunId); // Egress, volume riêng do lab tạo
+    dropSessionEgress(run.egRunId); // Egress, volume riêng do lab tạo
   }, 1000);
 }
 
@@ -830,7 +832,7 @@ const server = http.createServer(async (req, res) => {
 
 const shutdown = () => {
   for (const r of runs.values()) if (r.state !== 'ended') docker(['rm', '-f', r.container ?? `bark-lab-agent-${r.id}`]);
-  Promise.allSettled(readOwned().map(dropMailSession)).then(() => process.exit(0));
+  Promise.allSettled(readOwned().map(dropSessionEgress)).then(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000);
 };
 process.on('SIGINT', shutdown);
@@ -841,5 +843,5 @@ server.listen(PORT, '127.0.0.1', () => {
   // Phiên của lần chạy lab trước không còn trong bộ nhớ: dọn container sót lại (chỉ container lab tự tạo).
   const left = docker(['ps', '-aq', '--filter', 'name=^bark-lab-agent-']).stdout.trim().split(/\s+/).filter(Boolean);
   if (left.length) docker(['rm', '-f', ...left]);
-  for (const rid of readOwned()) dropMailSession(rid); // Egress riêng của phiên hộp thư bị bỏ lại
+  for (const rid of readOwned()) dropSessionEgress(rid); // Egress riêng của phiên bị bỏ lại
 });

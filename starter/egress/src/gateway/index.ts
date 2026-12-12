@@ -5,7 +5,7 @@
 // - Câu trả lời của mô hình: đổi nhãn về giá trị thật trước khi tới agent.
 // File này không import hosts.ts / policy.ts để tránh vòng import.
 import { TOOL_DESC_IGNORE, filterInjection, stripInvisible, warningFor, wrapUntrusted, type Flag } from './injection.js';
-import { neutralizeLabels, Vault, type Finding } from './redact.js';
+import { neutralizeLabels, Vault, VARIANT_NOTE, VARIANT_RE, type Finding } from './redact.js';
 
 /** Bảng nhãn của phiên (một Egress = một phiên). */
 export const vault = new Vault();
@@ -180,8 +180,12 @@ export function transformMessagesRequest(body: unknown): Transformed {
   if (typeof body.system === 'string') out.system = mask(body.system);
   else if (Array.isArray(body.system)) out.system = body.system.map(textBlock);
 
-  if (removed.length) {
-    const warning = warningFor([...new Set(removed.flatMap((f) => f.reasons))]);
+  const notes = [
+    ...(removed.length ? [warningFor([...new Set(removed.flatMap((f) => f.reasons))])] : []),
+    ...(masked.some((f) => VARIANT_RE.test(f.placeholder)) ? [VARIANT_NOTE] : []),
+  ];
+  if (notes.length) {
+    const warning = notes.join('\n\n');
     if (Array.isArray(out.system)) out.system = [...out.system, { type: 'text', text: warning }];
     else if (typeof out.system === 'string' && out.system) out.system = `${out.system}\n\n${warning}`;
     else out.system = warning;
@@ -315,6 +319,7 @@ export function transformChatRequest(body: unknown): Transformed {
     }
     return out;
   });
+  if (masked.some((f) => VARIANT_RE.test(f.placeholder))) messages.unshift({ role: 'system', content: VARIANT_NOTE });
   if (removed.length) {
     messages.unshift({ role: 'system', content: warningFor([...new Set(removed.flatMap((f) => f.reasons))]) });
   }

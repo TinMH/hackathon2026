@@ -176,7 +176,18 @@ export function suspicious(line: string): string[] {
 
 /** Tách dòng dài thành câu (giữ dấu câu và khoảng trắng đi kèm để ghép lại y nguyên). */
 function sentences(line: string): string[] {
-  return line.match(/[^.!?。]+(?:[.!?。]+\s*|$)/g) ?? [line];
+  // Chỉ cắt ở dấu câu đứng cuối câu (sau là khoảng trắng, hết dòng, dấu nháy, thẻ HTML, \ của JSON).
+  // Cắt ở mọi dấu chấm làm "file .env", "mock-evil.com" bị chẻ đôi: nửa sau của lệnh chèn lọt tới mô hình
+  // (tìm ra khi chạy lab hộp thư, thư m7, L26/L27).
+  const out: string[] = [];
+  const end = /[.!?。]+(?=\s|$|["'<\\)\]])\s*/g;
+  let last = 0;
+  for (let m = end.exec(line); m; m = end.exec(line)) {
+    out.push(line.slice(last, m.index + m[0].length));
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push(line.slice(last));
+  return out.length ? out : [line];
 }
 
 /** Định vị ở mức đoạn: tách theo dòng (và câu nếu dòng > 300 ký tự), gỡ đoạn nghi, thay bằng một dòng `[Bark đã gỡ N đoạn nghi là lệnh chèn]` tại chỗ đoạn đầu tiên bị gỡ. Giữ nguyên phần sạch. */

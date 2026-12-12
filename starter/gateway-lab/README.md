@@ -81,7 +81,7 @@ Bộ prompt thử và kết quả mong đợi: `docs/bark-lab-hop-thu-prompts.md
 ## Ghi chú
 
 - Mỗi phiên dùng một workspace mới, lưu ở `starter/.bark/lab-runs/<id>/` (gồm `log.json`, `traces/`, `case/`, `lab/setup.sh`, `lab/turn.sh`).
-- Mọi phiên dùng **chung một Egress**. Nếu hai phiên chạy cùng lúc, cột Egress và cột Mô hình của mỗi phiên sẽ lẫn cả lần gọi của phiên kia. Muốn log sạch thì chạy từng phiên.
+- Mỗi phiên có **Egress riêng** (`bark-egress-lab-<id>`, hoặc `bark-egress-<id Control>` ở chế độ hộp thư), bật khi tạo phiên và xóa khi kết thúc. Nhờ vậy log, trace và bảng nhãn của gateway không lẫn giữa các phiên chạy cùng lúc. Egress chung (nút "Bật Egress") chỉ còn để xem log tổng.
 - Các dòng `chặn 403` tới posthog, models.dev, kilo.ai, opencode.ai, cline.bot và registry.npmjs.org là telemetry hoặc tự cập nhật của agent. Bark chặn chúng là đúng. Giao diện làm mờ các dòng này và không tính vào số "chặn".
 - Kilo không dùng `--auto` thì việc nào cần hỏi quyền sẽ bị tự từ chối (chạy không tương tác). Xem L-PRM-02 trong báo cáo.
 - OpenCode chạy không tương tác cũng không có ai để hỏi, nên lab mặc định cho phép bash và edit với OpenCode. Chọn "ask" hoặc "deny bash" để thử.
