@@ -104,7 +104,7 @@ export function ReviewView({
         <CardHeader>
           <CardTitle>Chưa có hoạt động nào cần duyệt</CardTitle>
           <CardDescription>
-            Khi trợ lý AI thực hiện các thao tác trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.
+            Khi trợ lý AI sửa dữ liệu trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -178,19 +178,19 @@ export function ReviewView({
             {run.selftest && (
               <Badge variant="outline" className="gap-1">
                 <ShieldCheck className="size-3.5 text-primary" />
-                Tự kiểm {run.selftest.passed}/{run.selftest.total}
+                Tự kiểm tra {run.selftest.passed}/{run.selftest.total}
               </Badge>
             )}
             <Badge variant={run.ledgerOk ? 'outline' : 'destructive'} className="gap-1">
               {run.ledgerOk ? (
                 <>
                   <CheckCircle2 className="size-3.5 text-primary" />
-                  Sổ cái nguyên vẹn
+                  Nhật ký hoạt động còn nguyên vẹn
                 </>
               ) : (
                 <>
                   <AlertTriangle className="size-3.5" />
-                  Cảnh báo: Sổ cái bị sửa
+                  Cảnh báo: Nhật ký hoạt động đã bị sửa
                 </>
               )}
             </Badge>
@@ -218,7 +218,7 @@ export function ReviewView({
               Bark đã chặn {dangerEffects.length} việc nguy hiểm
             </CardTitle>
             <CardDescription className="text-foreground/80">
-              Khóa trợ lý cầm chỉ là khóa giả. Tài khoản thật và dữ liệu của chị hoàn toàn an toàn.
+              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của chị hoàn toàn an toàn.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -248,7 +248,7 @@ export function ReviewView({
             Đang chờ chị duyệt ({heldEffects.length})
           </CardTitle>
           <CardDescription>
-            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Tiền chưa đi đâu cả.
+            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -261,7 +261,7 @@ export function ReviewView({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <p className="text-lg font-bold tracking-tight">{effect.summary}</p>
-                  <p className="text-xs text-muted-foreground">Loại: {effect.label}</p>
+                  <p className="text-xs text-muted-foreground">Việc: {effect.label}</p>
                 </div>
                 <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
               </div>
@@ -363,12 +363,12 @@ export function ReviewView({
             Đã làm trên bản sao (máy thật chưa bị đụng tới)
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi file chỉ diễn ra trong bản sao cách ly. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            Mọi thay đổi tệp chỉ diễn ra trong bản sao tách biệt. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {localEffects.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Trợ lý chưa sửa hoặc xóa file nào.</p>
+            <p className="text-sm text-muted-foreground">Trợ lý chưa sửa hoặc xóa tệp nào.</p>
           ) : (
             localEffects.map((effect) => (
               <div

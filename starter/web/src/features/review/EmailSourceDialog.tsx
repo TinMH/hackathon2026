@@ -74,7 +74,7 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Phần chữ hiển thị bình thường
+              Phần chữ chị nhìn thấy
             </p>
             <div className="rounded-lg border bg-card p-3 leading-relaxed">{visibleBody}</div>
           </div>
@@ -91,7 +91,7 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                Đoạn chữ này được giấu bằng chữ trắng hoặc cỡ siêu nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
+                Đoạn chữ này được giấu bằng chữ màu trắng hoặc chữ rất nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
               </p>
               <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
                 {hiddenText}
