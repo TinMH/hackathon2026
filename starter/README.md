@@ -27,13 +27,16 @@ npm run seed         # nạp dữ liệu demo mẫu vào SQLite
 npm run dev          # API :3001 + web :5173 + 4 mock (:4001–4004), Ctrl+C để dừng
 ```
 
-Mở trang chủ tại **http://localhost:5173** (giới thiệu sản phẩm). Trang duyệt cần mã xác thực: mở nguyên link do `bark run` in ra trong log — `http://localhost:5173/review/<runId>#t=<ui-token>` (mã nằm trong `.bark/ui-token`); mở thẳng `/review/<runId>` mà không có `#t=…` sẽ bị báo thiếu mã xác thực. Với phiên seed `r-demo`, đọc `.bark/ui-token` rồi mở `/review/r-demo#t=<ui-token>`.
+Mở trang chủ tại **http://localhost:5173** (giới thiệu sản phẩm). Trang duyệt cần mã xác thực: mở nguyên link do `bark run` in ra trong log — `http://localhost:5173/review/<runId>#t=<ui-token>` (mã nằm trong `.bark/ui-token`); mở thẳng `/review/<runId>` mà không có `#t=…` sẽ bị báo thiếu mã xác thực. Với phiên seed `r-demo`, đọc `.bark/ui-token` rồi mở `/review/r-demo#t=<ui-token>` — nhưng chỉ mở được **trước** khi chạy `demo:reset` (xem lưu ý dưới).
 
 Trước mỗi lần chạy kịch bản, đưa mọi thứ về trạng thái đầu:
 
 ```bash
-npm run demo:reset   # reset 4 mock, xóa sổ cái, xóa volume/container đúng tiền tố, tạo khóa giả lập
+npm run demo:reset   # reset 4 mock, xóa sổ cái (kể cả r-demo), xóa volume/container đúng tiền tố, tạo khóa giả lập
 ```
+
+> Lưu ý thứ tự: `demo:reset` xóa sạch SQLite kể cả phiên seed `r-demo`. Muốn xem `r-demo`, chạy `npm run seed` **sau** `demo:reset` rồi khởi động lại `npm run dev` nếu cần; link `/review/r-demo#t=…` mở trước `demo:reset` sẽ báo 404. Demo chính dùng link do `bark run` in ra nên không phụ thuộc `r-demo`.
+> `npm install` trên npm 11 có thể cảnh báo `esbuild` postinstall chưa được duyệt — không ảnh hưởng chạy demo, cứ tiếp tục các bước trên.
 
 ## Chạy kịch bản demo
 
