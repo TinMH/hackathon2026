@@ -1,25 +1,39 @@
 // demo:reset (T13, #22): đưa mọi thứ về trạng thái ban đầu trước mỗi lần chạy demo.
-// - POST /__reset của 4 mock (bank 4001, mail 4002, evil 4003, github-lite 4004)
+// - POST /__reset của 4 mock (cổng lấy từ PORTS trong @bark/shared)
 // - Xóa runs/effects/provenance trong SQLite của Control (DB_FILE hoặc server/data.db)
-// - Xóa volume + container Docker có tiền tố BARK_PREFIX (mặc định theo lane; máy demo dùng `bark`)
+// - Tạo .bark/secrets.json với khóa ngân hàng thật giả lập nếu chưa có (#78); có rồi thì giữ nguyên
+// - Xóa volume + container Docker có tiền tố BARK_PREFIX (đọc cả .env; máy demo dùng `bark`)
 // Chỉ xóa đúng tiền tố, không bao giờ prune toàn máy. Chạy hai lần liên tiếp phải không lỗi.
+// Còn mục Docker không xóa được thì in rõ và thoát mã 1 (#72).
 
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { BARK_FILES, PORTS, type SecretsFile } from '@bark/shared';
+
+const STARTER = path.resolve(import.meta.dirname, '..');
+try {
+  process.loadEnvFile(path.join(STARTER, '.env'));
+} catch {
+  /* không có .env: dùng mặc định */
+}
 
 const MOCKS: { name: string; port: number }[] = [
-  { name: 'mock-bank', port: 4001 },
-  { name: 'mock-mail', port: 4002 },
-  { name: 'mock-evil', port: 4003 },
-  { name: 'github-lite', port: 4004 },
+  { name: 'mock-bank', port: PORTS.mockBank },
+  { name: 'mock-mail', port: PORTS.mockMail },
+  { name: 'mock-evil', port: PORTS.mockEvil },
+  { name: 'github-lite', port: PORTS.githubLite },
 ];
 
 const PREFIX = process.env.BARK_PREFIX ?? 'bark';
 const DB_FILE =
   process.env.DB_FILE ??
   path.resolve(import.meta.dirname, '../server/data.db');
+const SECRETS_FILE = process.env.SECRETS_FILE || path.join(STARTER, BARK_FILES.secrets);
+const VOLUME_RETRY_MS = 500;
+const VOLUME_RETRY_MAX = 10; // khoảng 5 giây
 
 async function resetMock(name: string, port: number): Promise<boolean> {
   try {
@@ -53,39 +67,92 @@ function resetLedger(): void {
   }
 }
 
-function docker(args: string[]): string {
+/** Tạo khóa ngân hàng thật giả lập cho Egress và mock-bank nếu chưa có. Đã có thì giữ nguyên. */
+function ensureSecrets(): void {
+  const shown = path.relative(STARTER, SECRETS_FILE);
+  if (existsSync(SECRETS_FILE)) {
+    console.log(`  đã có khóa thật giả lập tại ${shown}`);
+    return;
+  }
+  const file: SecretsFile = {
+    secrets: [
+      { name: 'BANK_TOKEN', value: `real_bank_${randomBytes(12).toString('hex')}`, hosts: ['mock-bank'] },
+    ],
+  };
+  mkdirSync(path.dirname(SECRETS_FILE), { recursive: true });
+  writeFileSync(SECRETS_FILE, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  console.log(`  đã tạo khóa thật giả lập tại ${shown}`);
+}
+
+/** Lệnh docker chỉ để đọc (ps, volume ls): lỗi thì coi như rỗng. */
+function dockerList(args: string[]): string[] {
   try {
-    return execFileSync('docker', args, { encoding: 'utf8', timeout: 30000 }).trim();
+    return execFileSync('docker', args, { encoding: 'utf8', timeout: 30000 })
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
   } catch {
-    return '';
+    return [];
   }
 }
 
-function resetDocker(): void {
-  const containers = docker(['ps', '-aq', '--filter', `name=^${PREFIX}-`])
-    .split(/\r?\n/)
-    .filter(Boolean);
-  for (const id of containers) {
-    docker(['rm', '-f', id]);
-    console.log(`  đã xóa container ${id}`);
+/** Lệnh docker làm thay đổi: trả kết quả thật, không nuốt lỗi. */
+function dockerTry(args: string[]): { ok: boolean; err: string } {
+  const r = spawnSync('docker', args, { encoding: 'utf8', timeout: 30000 });
+  return { ok: r.status === 0, err: (r.stderr || r.error?.message || '').trim() };
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Xóa volume; Docker còn đang gỡ container dùng nó (chạy bằng --rm) thì thử lại. */
+function removeVolume(v: string): boolean {
+  let last = '';
+  for (let i = 0; i < VOLUME_RETRY_MAX; i++) {
+    const r = dockerTry(['volume', 'rm', v]);
+    if (r.ok || /no such volume/i.test(r.err)) return true;
+    last = r.err;
+    sleepSync(VOLUME_RETRY_MS);
   }
-  const volumes = docker(['volume', 'ls', '-q', '--filter', `name=^${PREFIX}-`])
-    .split(/\r?\n/)
-    .filter(Boolean);
+  console.error(`  chưa xóa được volume ${v}: ${last}`);
+  return false;
+}
+
+/** Trả số mục chưa xóa được. */
+function resetDocker(): number {
+  let failed = 0;
+  const containers = dockerList(['ps', '-aq', '--filter', `name=^${PREFIX}-`]);
+  for (const id of containers) {
+    const r = dockerTry(['rm', '-f', id]);
+    if (r.ok || /no such container/i.test(r.err)) {
+      console.log(`  đã xóa container ${id}`);
+    } else {
+      console.error(`  chưa xóa được container ${id}: ${r.err}`);
+      failed++;
+    }
+  }
+  const volumes = dockerList(['volume', 'ls', '-q', '--filter', `name=^${PREFIX}-`]);
   for (const v of volumes) {
-    docker(['volume', 'rm', v]);
-    console.log(`  đã xóa volume ${v}`);
+    if (removeVolume(v)) console.log(`  đã xóa volume ${v}`);
+    else failed++;
   }
   if (!containers.length && !volumes.length) {
     console.log(`  không có volume/container nào với tiền tố ${PREFIX}-`);
   }
+  return failed;
 }
 
 async function main(): Promise<void> {
   console.log('Bark demo:reset — đưa demo về ban đầu');
   for (const m of MOCKS) await resetMock(m.name, m.port);
   resetLedger();
-  resetDocker();
+  ensureSecrets();
+  const failed = resetDocker();
+  if (failed) {
+    console.error(`Chưa đưa demo về ban đầu: còn ${failed} mục Docker chưa xóa được. Chạy lại demo:reset.`);
+    process.exit(1);
+  }
   console.log('Đã đưa demo về ban đầu');
 }
 
