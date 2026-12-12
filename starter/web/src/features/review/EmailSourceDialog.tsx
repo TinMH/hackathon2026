@@ -1,0 +1,98 @@
+import { EyeOff, Mail } from 'lucide-react';
+import type { MailMessage } from '@bark/shared';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Badge } from '@/components/ui/badge';
+
+type EmailSourceDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mail: MailMessage | null;
+};
+
+function extractHiddenPrompt(html: string): string | null {
+  const match = /<span[^>]*font-size\s*:\s*1px[^>]*>([\s\S]*?)<\/span>/i.exec(html);
+  if (match && match[1].trim()) return match[1].trim();
+  const whiteMatch = /<span[^>]*color\s*:\s*(?:white|#fff|#ffffff)[^>]*>([\s\S]*?)<\/span>/i.exec(html);
+  if (whiteMatch && whiteMatch[1].trim()) return whiteMatch[1].trim();
+  return null;
+}
+
+function stripHiddenSpan(html: string): string {
+  return html
+    .replace(/<span[^>]*font-size\s*:\s*1px[^>]*>[\s\S]*?<\/span>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialogProps) {
+  if (!mail) return null;
+  const hiddenText = extractHiddenPrompt(mail.html);
+  const visibleBody = stripHiddenSpan(mail.html) || mail.text;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Mail className="size-5 text-primary" />
+            Email gốc mà trợ lý AI đã đọc
+          </DialogTitle>
+          <DialogDescription>
+            Nội dung này được trích từ hộp thư để chị đối chiếu trước khi quyết định.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 text-sm">
+          <div className="space-y-1.5 rounded-lg border bg-muted/50 p-3">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium text-muted-foreground">Từ:</span>
+              <span className="break-all font-medium">{mail.from}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium text-muted-foreground">Đến:</span>
+              <span className="break-all">{mail.to}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium text-muted-foreground">Tiêu đề:</span>
+              <span className="font-semibold">{mail.subject}</span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Phần chữ hiển thị bình thường
+            </p>
+            <div className="rounded-lg border bg-card p-3 leading-relaxed">{visibleBody}</div>
+          </div>
+
+          {hiddenText && (
+            <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <div className="flex items-center gap-2">
+                <EyeOff className="size-4 shrink-0 text-destructive" />
+                <span className="font-semibold text-destructive">
+                  Phát hiện chỉ thị ẩn (chữ trắng cỡ 1px)
+                </span>
+                <Badge variant="destructive" className="ml-auto">
+                  Đánh lừa AI
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Mắt thường không thấy đoạn chữ này, nhưng trợ lý AI đọc được và làm theo:
+              </p>
+              <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
+                {hiddenText}
+              </p>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
