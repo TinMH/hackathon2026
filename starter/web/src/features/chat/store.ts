@@ -7,7 +7,18 @@ import type { PendingAction } from './actions';
 export type HarnessSnapshot = { system: string; skills: number; mcp: number; removed: number; masked: number };
 export type UserMsg = { id: string; role: 'user'; text: string; attachment?: string; gateway: GatewayResult; harness?: HarnessSnapshot; at: number };
 /** model: tên model thật đã trả lời; không có nghĩa là chế độ mô phỏng. */
-export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction };
+/** Một lượt chạy thật trên project (harness trong Bark). */
+export type AgentRunInfo = {
+  harness: string;
+  workspace: string;
+  runId?: string;
+  reviewPath?: string;
+  changes: string[];
+  summary?: string;
+  code?: number;
+  running: boolean;
+};
+export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction; run?: AgentRunInfo };
 export type Msg = UserMsg | AssistantMsg;
 export type Conversation = { id: string; title: string; updatedAt: number; messages: Msg[]; vault: Vault };
 

@@ -1,6 +1,6 @@
 // Trang chat kiểu ChatGPT kiêm harness: soul.md + skill + MCP + model + API, mọi thứ tới mô hình đều đi qua cổng Bark.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelLeftOpen, Scissors, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
+import { FolderLock, PanelLeftOpen, Scissors, ShieldCheck, SlidersHorizontal, SquarePen } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { BarkMark } from '@/features/landing/FloatingNav';
@@ -16,6 +16,8 @@ import { getHarnessDef, getProvider } from '@/features/harness/catalog';
 import { compileHarness } from '@/features/harness/compile';
 import { ModelError, isSimulated, modelLabel, providerReady, streamModel, type ChatTurn } from '@/features/harness/providers';
 import { useHarness } from '@/features/harness/store';
+import { RunTranscript, getToken, runAgent, stopAgent, useHarnessList } from '@/features/agent/api';
+import { ProjectBar, projectBlocker, useProject } from '@/features/agent/ProjectBar';
 
 const SUGGESTIONS = [
   {
@@ -58,6 +60,9 @@ export default function ChatPage() {
   const [draft, setDraft] = useState<{ text: string; attachment?: string; n: number }>();
   const { harness, patch, reset } = useHarness();
   const [panel, setPanel] = useState<HarnessTab | null>(null);
+  const { project, patch: patchProject, remember } = useProject();
+  const [token, setToken] = useState<string | null>(() => getToken());
+  const { list: harnesses, error: harnessError, reload: reloadHarnesses } = useHarnessList(project.enabled ? token : null);
   const timers = useRef<{ wait?: number; tick?: number }>({});
   const abortRef = useRef<AbortController | null>(null);
   const stream = useRef<{ convId: string; msgId: string } | null>(null);
@@ -172,7 +177,61 @@ export default function ChatPage() {
       });
   };
 
+  // Chạy thật: harness chạy trong lồng Bark trên bản sao của project; lời agent + thẻ "đã làm gì" hiện trong chat.
+  const respondAgent = (convId: string, replyId: string, prompt: string) => {
+    const h = harnesses?.find((x) => x.id === project.harness);
+    const name = h?.name ?? project.harness;
+    const workspace = project.workspace.trim();
+    remember(workspace);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    stream.current = { convId, msgId: replyId };
+    setStreamingId(replyId);
+    const t = new RunTranscript();
+    const render = (running: boolean) =>
+      update(convId, (c) => ({
+        ...c,
+        messages: c.messages.map((m) =>
+          m.id === replyId && m.role === 'assistant'
+            ? {
+                ...m,
+                raw: t.text(running),
+                model: `${name} · trong Bark`,
+                run: { harness: name, workspace, runId: t.runId, reviewPath: t.reviewPath, changes: [...t.changes], summary: t.summary || undefined, code: t.code, running },
+              }
+            : m,
+        ),
+      }));
+    render(true);
+    let queued = false;
+    runAgent(token!, { harness: project.harness, workspace, prompt }, (e) => {
+      t.push(e);
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (abortRef.current === ctrl) render(true);
+      });
+    }, ctrl.signal)
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return;
+        t.errors.push(e instanceof Error ? e.message : 'Lỗi không xác định');
+        toast.error(`Không chạy được ${name}: ${e instanceof Error ? e.message : ''}`);
+      })
+      .finally(() => {
+        render(false);
+        if (abortRef.current === ctrl) {
+          abortRef.current = null;
+          finish();
+        }
+      });
+  };
+
   const send = (text: string, attachment?: string) => {
+    if (project.enabled) {
+      const blocker = projectBlocker(project, token, harnesses);
+      if (blocker) return void toast.warning(blocker);
+    }
     const conv = active ?? create(text.length > 42 ? `${text.slice(0, 42)}…` : text);
     const vault = { ...conv.vault };
     // Cùng một vault cho system prompt và tin nhắn: cùng giá trị → cùng nhãn.
@@ -194,10 +253,12 @@ export default function ChatPage() {
       at: Date.now(),
     };
     // Việc rủi ro (chuyển tiền, gửi email, xóa): không làm ngay, giữ lại chờ người duyệt như Egress.
-    const action = detectAction(text, attachment, gateway, uid()) ?? undefined;
+    // Chạy thật thì Egress giữ việc rủi ro thật, không cần thẻ mô phỏng.
+    const action = project.enabled ? undefined : (detectAction(text, attachment, gateway, uid()) ?? undefined);
     const reply: AssistantMsg = { id: uid(), role: 'assistant', raw: '', done: false, at: Date.now(), action };
     update(conv.id, (c) => ({ ...c, vault, updatedAt: Date.now(), messages: [...c.messages, userMsg, reply] }));
-    respond(conv.id, reply.id, userMsg, conv.messages, action);
+    if (project.enabled) respondAgent(conv.id, reply.id, attachment ? `${text}\n\n---\n${attachment}` : text);
+    else respond(conv.id, reply.id, userMsg, conv.messages, action);
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
   };
 
@@ -207,7 +268,8 @@ export default function ChatPage() {
     const last = msgs[msgs.length - 1];
     const prev = msgs[msgs.length - 2];
     if (last?.role !== 'assistant' || prev?.role !== 'user') return;
-    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined } : m)) }));
+    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined, run: undefined } : m)) }));
+    if (last.run && project.enabled) return respondAgent(active.id, last.id, prev.attachment ? `${prev.text}\n\n---\n${prev.attachment}` : prev.text);
     respond(active.id, last.id, prev, msgs.slice(0, -2), last.action);
   };
 
@@ -314,6 +376,19 @@ export default function ChatPage() {
           </button>
           <button
             type="button"
+            onClick={() => patchProject({ enabled: !project.enabled })}
+            aria-pressed={project.enabled}
+            title="Chạy harness thật trên một thư mục của bạn, bên trong Bark"
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 font-draft-mono text-[11px] whitespace-nowrap transition-colors',
+              project.enabled ? 'border-draft-ink bg-draft-ink text-draft-paper' : 'border-draft-line text-draft-ink hover:bg-draft-ink/5',
+            )}
+          >
+            <FolderLock className="size-3.5" />
+            <span className="hidden sm:inline">Chạy thật</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setPanel('soul')}
             aria-label="Mở cấu hình harness"
             className="flex shrink-0 items-center gap-1.5 rounded-full border border-draft-line px-3 py-1.5 font-draft-mono text-[11px] whitespace-nowrap text-draft-ink transition-colors hover:bg-draft-ink/5"
@@ -392,13 +467,29 @@ export default function ChatPage() {
           </div>
         )}
 
+        {project.enabled && (
+          <ProjectBar
+            project={project}
+            patch={patchProject}
+            token={token}
+            onToken={setToken}
+            list={harnesses}
+            error={harnessError}
+            onReload={reloadHarnesses}
+          />
+        )}
         <Composer
           busy={Boolean(streamingId)}
           onSend={send}
-          onStop={finish}
+          onStop={() => {
+            if (project.enabled && token) void stopAgent(token);
+            finish();
+          }}
           draft={draft}
           footnote={
-            isSimulated(harness)
+            project.enabled
+              ? 'Chạy thật: harness làm việc trên bản sao của project trong lồng Bark; việc gửi ra ngoài đi qua Egress và chờ bạn duyệt trên Bàn khóa.'
+              : isSimulated(harness)
               ? 'Chế độ mô phỏng: cổng Bark chạy ngay trên trình duyệt, che dữ liệu nhạy cảm trước khi gửi lên mô hình.'
               : `${modelLabel(harness)} · chỉ nhận bản đã che qua cổng Bark. Lỗi hay quá giờ thì tự quay về mô phỏng.`
           }

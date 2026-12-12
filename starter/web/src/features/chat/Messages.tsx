@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { BarkMark } from '@/features/landing/FloatingNav';
 import { LABEL_RE, restore, type Vault } from './gateway';
 import type { AssistantMsg, UserMsg } from './store';
+import { RunCard } from '@/features/agent/RunCard';
 import { ActionCard } from './ActionCard';
 import type { ActionStatus } from './actions';
 
@@ -268,6 +269,7 @@ export function AssistantMessage({
         )}
 
         {msg.done && msg.action && <ActionCard action={msg.action} onDecide={onDecide} />}
+        {msg.run && <RunCard run={msg.run} />}
 
         {msg.done && msg.raw && (
           <div className="mt-1 flex flex-wrap items-center gap-1 text-draft-muted">
