@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 process.env.BARK_HOME = mkdtempSync(path.join(tmpdir(), 'bark-home-'));
-const { agentEnv, fakeKey, finishLines, loadOrCreateFakeKeys } = await import('./run.js');
+const { agentEnv, cleanupFailedStart, fakeKey, finishLines, loadOrCreateFakeKeys, validateWorkspace } = await import('./run.js');
 
 test('khóa giả đúng định dạng bark_fake_<TÊN>_<12 ký tự>', () => {
   assert.match(fakeKey('BANK_TOKEN'), /^bark_fake_BANK_TOKEN_[A-Za-z0-9]{12}$/);
@@ -90,4 +90,48 @@ test('kết thúc thường: giữ mã thoát và gợi ý lệnh quay lại', (
   assert.match(r.lines[0], /Phiên dừng \(mã thoát 0\)\. 1 việc chờ duyệt/);
   assert.match(r.lines.at(-1)!, /npm run bark -- rollback rabc/);
   assert.equal(finishLines({ runId: 'r', code: 2, effects: null }).exit, 2);
+});
+
+test('validateWorkspace: báo lỗi tiếng Việt khi không tồn tại hoặc là file, hợp lệ trả null', async () => {
+  const missing = path.join(tmpdir(), `bark-missing-${Date.now()}`);
+  const missingErr = await validateWorkspace(missing);
+  assert.ok(missingErr && /Không tìm thấy thư mục làm việc/.test(missingErr) && !/ENOENT/.test(missingErr));
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'bark-ws-'));
+  const file = path.join(dir, 'README.md');
+  writeFileSync(file, 'hi');
+  const fileErr = await validateWorkspace(file);
+  assert.ok(fileErr && /Không phải thư mục/.test(fileErr));
+
+  assert.equal(await validateWorkspace(dir), null);
+});
+
+test('cleanupFailedStart: chuyển phiên sang ended và dọn volume khi lỗi sau createRun', async () => {
+  const calls: string[] = [];
+  await cleanupFailedStart({
+    prefix: 'bark',
+    runId: 'rfail1',
+    created: true,
+    patchRun: async (id, body) => {
+      calls.push(`patch:${id}:${body.status}`);
+    },
+    cleanupVolumes: async (prefix, id) => {
+      calls.push(`vol:${prefix}:${id}`);
+    },
+  });
+  assert.deepEqual(calls, ['patch:rfail1:ended', 'vol:bark:rfail1']);
+
+  const noCreateCalls: string[] = [];
+  await cleanupFailedStart({
+    prefix: 'bark',
+    runId: 'rfail2',
+    created: false,
+    patchRun: async (id, body) => {
+      noCreateCalls.push(`patch:${id}:${body.status}`);
+    },
+    cleanupVolumes: async (prefix, id) => {
+      noCreateCalls.push(`vol:${prefix}:${id}`);
+    },
+  });
+  assert.deepEqual(noCreateCalls, ['vol:bark:rfail2']);
 });

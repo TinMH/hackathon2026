@@ -7,7 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FAKE_SECRET_PREFIX, SelfTest, type Effect } from '@bark/shared';
 import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
@@ -179,6 +179,34 @@ export function finishLines(o: {
   };
 }
 
+export async function validateWorkspace(dir: string): Promise<string | null> {
+  const barkErr = barkWorkspaceError(dir);
+  if (barkErr) return barkErr;
+  try {
+    const st = await stat(dir);
+    if (!st.isDirectory()) return `Không phải thư mục: ${dir}`;
+    return null;
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+    if (code === 'ENOENT') return `Không tìm thấy thư mục làm việc ${dir}.`;
+    if (code === 'EACCES' || code === 'EPERM') return `Không có quyền truy cập thư mục làm việc ${dir}.`;
+    return `Không đọc được thư mục làm việc ${dir}: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+export async function cleanupFailedStart(o: {
+  prefix: string;
+  runId: string;
+  created: boolean;
+  patchRun: (id: string, body: { status: 'ended' }) => Promise<unknown>;
+  cleanupVolumes?: (prefix: string, runId: string) => Promise<unknown>;
+}): Promise<void> {
+  if (o.created) {
+    await o.patchRun(o.runId, { status: 'ended' }).catch(() => {});
+  }
+  await (o.cleanupVolumes ?? removeRun)(o.prefix, o.runId).catch(() => {});
+}
+
 export async function runSession(cmd: RunCommand): Promise<number> {
   try {
     process.loadEnvFile(path.join(STARTER, '.env'));
@@ -195,11 +223,11 @@ export async function runSession(cmd: RunCommand): Promise<number> {
     return 1;
   }
 
-  // 2. Đăng ký phiên với Control
+  // 2. Kiểm tra thư mục làm việc trước khi đăng ký phiên với Control (#124)
   const workspace = cmd.workspace ? path.resolve(cmd.workspace) : undefined;
-  const barkErr = workspace && barkWorkspaceError(workspace);
-  if (barkErr) {
-    log(`Bark: ${barkErr}`);
+  const wsErr = workspace ? await validateWorkspace(workspace) : null;
+  if (wsErr) {
+    log(`Bark: ${wsErr}`);
     return 1;
   }
   const control = await controlClient();
@@ -216,32 +244,42 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   if (!created) log(`  Control: không kết nối được ${control.baseUrl} (hoặc chưa có .bark/cli-token) → phiên không được ghi sổ`);
   if (!haveImage) log(`  Image: chưa có ${imageFor({ profile: cmd.profile })} (npm run images) → tạm dùng ${FALLBACK_IMAGE}, không tự kiểm`);
 
-  // 3. Bản sao + vùng cấm chỉ đọc
   let guards: string[] = [];
   let existing: string[] = [];
-  if (workspace) {
-    const r = await createWorkVolume(prefix, runId, workspace);
-    log(`  Bản sao: volume ${r.volume}   (${r.files.toLocaleString('vi-VN')} file, ${(r.ms / 1000).toFixed(1).replace('.', ',')} giây)`);
-    existing = await existingGuards(workspace);
-    guards = await createGuardVolume(prefix, runId, workspace, existing);
-    if (guards.length) log(`  Vùng cấm chỉ đọc: ${guards.join(', ')}`);
-  } else {
-    log(`  Bản sao: không có --workspace → volume ${n.workVolume} trống`);
-  }
-
-  // 4. Egress
-  const egressUp = await startEgress(runId, n.sockVolume);
-  log(egressUp
-    ? `  Egress: đã nối qua volume ${n.sockVolume} ✔`
-    : '  Egress: chưa bật được (T22) → agent hoàn toàn không có đường ra ngoài');
-
-  // 5. agent.env
-  const fakeKeys = await loadOrCreateFakeKeys(runId);
   const runDir = path.join(BARK_HOME, 'runs', runId);
-  await mkdir(runDir, { recursive: true });
   const envFile = path.join(runDir, 'agent.env');
-  await writeFile(envFile, agentEnv(runId, fakeKeys));
-  log(`  Khóa: ${Object.keys(fakeKeys).join(', ') || '(không có)'} → đã thay bằng khóa giả`);
+  try {
+    // 3. Bản sao + vùng cấm chỉ đọc
+    if (workspace) {
+      const r = await createWorkVolume(prefix, runId, workspace);
+      log(`  Bản sao: volume ${r.volume}   (${r.files.toLocaleString('vi-VN')} file, ${(r.ms / 1000).toFixed(1).replace('.', ',')} giây)`);
+      existing = await existingGuards(workspace);
+      guards = await createGuardVolume(prefix, runId, workspace, existing);
+      if (guards.length) log(`  Vùng cấm chỉ đọc: ${guards.join(', ')}`);
+    } else {
+      log(`  Bản sao: không có --workspace → volume ${n.workVolume} trống`);
+    }
+
+    // 4. Egress
+    const egressUp = await startEgress(runId, n.sockVolume);
+    log(egressUp
+      ? `  Egress: đã nối qua volume ${n.sockVolume} ✔`
+      : '  Egress: chưa bật được (T22) → agent hoàn toàn không có đường ra ngoài');
+
+    // 5. agent.env
+    const fakeKeys = await loadOrCreateFakeKeys(runId);
+    await mkdir(runDir, { recursive: true });
+    await writeFile(envFile, agentEnv(runId, fakeKeys));
+    log(`  Khóa: ${Object.keys(fakeKeys).join(', ') || '(không có)'} → đã thay bằng khóa giả`);
+  } catch (err) {
+    await cleanupFailedStart({
+      prefix,
+      runId,
+      created: Boolean(created),
+      patchRun: (id, body) => control.patchRun(id, body),
+    });
+    throw err;
+  }
 
   // 6. Chạy agent
   // Link duyệt in ngay từ đầu: lúc Bark tạm dừng trợ lý, lệnh này còn chờ container nên chưa tới bước 7.
