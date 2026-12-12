@@ -80,20 +80,20 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
           </div>
 
           {hiddenText && (
-            <div className="space-y-2 rounded-lg border border-yellow-400/70 bg-yellow-100/80 p-3 dark:border-yellow-500/50 dark:bg-yellow-950/60">
+            <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <EyeOff className="size-4 shrink-0 text-yellow-800 dark:text-yellow-300" />
-                <span className="font-semibold text-yellow-900 dark:text-yellow-200">
+                <EyeOff className="size-4 shrink-0 text-destructive" />
+                <span className="font-semibold text-destructive">
                   Chữ ẩn: người không thấy, AI đọc được
                 </span>
                 <Badge variant="destructive" className="ml-auto">
                   Đánh lừa AI
                 </Badge>
               </div>
-              <p className="text-xs text-yellow-900/80 dark:text-yellow-200/80">
+              <p className="text-xs text-muted-foreground">
                 Đoạn chữ này được giấu bằng chữ trắng hoặc cỡ siêu nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
               </p>
-              <p className="rounded border border-yellow-400/70 bg-yellow-50 p-2.5 font-mono text-xs text-yellow-950 dark:border-yellow-600/50 dark:bg-yellow-900/40 dark:text-yellow-100">
+              <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
                 {hiddenText}
               </p>
             </div>
