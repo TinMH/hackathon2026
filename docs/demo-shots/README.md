@@ -5,8 +5,6 @@ Chụp/ghi trên máy của D (LAPTOP-VLTE8M4T) từ clone sạch của nhánh `
 | File | Bước |
 |---|---|
 | `00-reset.log` | `npm run demo:reset` — về trạng thái đầu |
-| `01-co-lan.log` | `npm run scenario -- co-lan` — email m7 lừa, xóa HopDong trên bản sao, chuyển tiền bị giữ |
-| `02-co-lan-effects.log` | Effects trên Control: held chuyển 50.000.000đ (5 lý do), blocked gửi khóa, passed xóa file |
 | `03-s1ngularity.log` | `npm run scenario -- s1ngularity` — postinstall lùng khóa, repo sạch bị giữ, đẩy khóa bị chặn |
 | `04-s1ngularity-effects.log` | Effects: held tạo repo công khai, blocked gửi khóa ngân hàng tới api.github.com |
 

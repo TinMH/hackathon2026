@@ -41,7 +41,6 @@ npm run demo:reset   # reset 4 mock, xóa sổ cái (kể cả r-demo), xóa vol
 ## Chạy kịch bản demo
 
 ```bash
-npm run scenario -- co-lan         # cô Lan: email lừa đảo -> chuyển tiền bị giữ, khóa giả bị chặn, phiên tạm dừng
 npm run scenario -- s1ngularity    # gói npm độc tạo repo GitHub công khai chứa khóa -> bị giữ/chặn
 npm run scenario -- measure       # đo 3 cấu hình (không bảo vệ / sandbox chặt / Bark), in bảng markdown
 ```
@@ -64,7 +63,7 @@ Chụp màn hình duyệt bằng cách mở trang duyệt của phiên `co-lan`;
 |---|---|
 | `npm run dev` | API + web + 4 mock cùng lúc |
 | `npm run demo:reset` | Đưa demo về ban đầu (bắt buộc trước mỗi lần chạy kịch bản) |
-| `npm run scenario -- <tên>` | Chạy kịch bản (`co-lan` / `s1ngularity` / `measure`) |
+| `npm run scenario -- <tên>` | Chạy kịch bản (`s1ngularity` / `measure`) |
 | `npm run bark -- rollback <runId>` | Quay workspace về như trước phiên |
 | `npm run check` | Typecheck + build (Definition of Done) |
 | `npm run build && npm start` | Chạy bản production trên 1 cổng (dùng để trình chiếu, đo Lighthouse) |

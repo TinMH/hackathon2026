@@ -9,9 +9,9 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '../..');
 let [task, rel, ...args] = process.argv.slice(2);
 
-// `npm run scenario -- co-lan` → scenarios/co-lan/run.mjs
+// `npm run scenario -- s1ngularity` → scenarios/s1ngularity/run.mjs
 if (rel?.includes('{name}')) {
-  const name = args.shift() ?? 'co-lan';
+  const name = args.shift() ?? 's1ngularity';
   rel = rel.replace('{name}', name);
 }
 
