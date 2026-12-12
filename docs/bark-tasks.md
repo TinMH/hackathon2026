@@ -169,7 +169,9 @@ T00 cũng **đăng ký sẵn mọi script ở `package.json` gốc**, để các
 
 | Script | Chạy |
 |---|---|
-| `npm run dev` | Control + giao diện + 4 mock |
+| `npm run dev` | Control + giao diện + 4 mock (chỉ dùng trên máy demo) |
+| `npm run dev:app` | Control + giao diện, không mock (dùng trong worktree) |
+| `npm run mocks` | 4 mock ở cổng 4001–4004 (một bản cho cả máy) |
 | `npm run bark -- run --profile office ...` | CLI |
 | `npm run images` | `docker build` cả ba image |
 | `npm run egress` | Chạy container Egress |
@@ -485,16 +487,10 @@ claude    # rồi: /work-issue 20
 - Lead merge theo lô mỗi giờ, ưu tiên task trên đường găng.
 - Sau mỗi lô, ai cũng `git fetch` và rebase nhánh đang làm.
 
-## 7. Tạo issue
+## 7. Issue trên GitHub
 
-- Chạy `/plan-issues docs/bark-tasks.md`. Mỗi task ở mục 4 thành một issue theo `.github/ISSUE_TEMPLATE/task.md`:
-  - "Làm" → Mục tiêu;
-  - "Xong khi" → Tiêu chí chấp nhận;
-  - "File" → Phạm vi file;
-  - "Cần" và "Giả bằng" → Phụ thuộc.
-- **Nhãn gợi ý:**
-  - đợt: `wave:0` … `wave:4`;
-  - mức: `P0`, `P1a`, `P1b`;
-  - vai: `area:egress`, `area:sandbox`, `area:ui`, `area:control`, `area:pitch`;
-  - đánh dấu thêm: `critical-path` cho T00, T20, T23, T24.
+- **Đã tạo xong:** 42 issue task (#1–#42) và 6 issue kiểm mốc (#43–#48), mỗi mốc CP0–CP5 là một milestone. Bảng đối chiếu task ↔ issue, theo làn và theo thứ tự ưu tiên: [bark-issues.md](bark-issues.md).
+- **Luật git, PR, merge, mốc chung cho mọi agent:** [bark-quy-tac.md](bark-quy-tac.md).
+- **Nhãn:** `P0-must` / `P1-should` (P1a) / `P2-could` (P1b, P2); `wave:0`…`wave:4`; `role:A`…`role:D`; `area:*`; `critical-path`; `checkpoint`; trạng thái `in-progress`, `blocked`, `demo-blocker`, `contract-change`.
+- **Sửa task:** sửa issue trên GitHub là bản chính; file này chỉ là bản thiết kế ban đầu.
 - Số trong tên file mới (schema, seed) lấy theo số issue thật, như `AGENTS.md` quy định.
