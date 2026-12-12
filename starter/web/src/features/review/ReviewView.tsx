@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ApiError } from './api';
 import { EmailSourceDialog } from './EmailSourceDialog';
 
 export type ReviewViewProps = {
@@ -104,7 +105,7 @@ export function ReviewView({
         <CardHeader>
           <CardTitle>Chưa có hoạt động nào cần duyệt</CardTitle>
           <CardDescription>
-            Khi trợ lý AI thực hiện các thao tác trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.
+            Khi trợ lý AI sửa dữ liệu trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -131,7 +132,13 @@ export function ReviewView({
     try {
       await fn();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Có lỗi xảy ra, vui lòng thử lại.');
+      // Giữ lỗi gốc cho developer trong console; hiện thông điệp 4xx/503 từ server nếu có.
+      console.error('[review] thao tác thất bại:', err);
+      if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
+        toast.error(err.message);
+      } else {
+        toast.error('Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -148,7 +155,12 @@ export function ReviewView({
         toast.error('Không tìm thấy nội dung email gốc.');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không tải được email gốc.');
+      console.error('[review] không tải được email gốc:', err);
+      if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
+        toast.error(err.message);
+      } else {
+        toast.error('Không tải được email gốc. Vui lòng thử lại.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -159,7 +171,7 @@ export function ReviewView({
       {/* Header tổng quan phiên */}
       <Card>
         <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-2xl font-semibold tracking-tight">
                 Duyệt phiên {run.id}
@@ -169,8 +181,11 @@ export function ReviewView({
                 {STATUS_LABELS[run.status]}
               </Badge>
             </div>
-            <CardDescription className="break-all">
-              Thư mục làm việc: <span className="font-mono text-foreground">{run.workspace}</span>
+            <CardDescription className="flex min-w-0 items-center gap-1">
+              <span className="shrink-0">Thư mục làm việc:</span>
+              <span className="min-w-0 truncate font-mono text-foreground" title={run.workspace}>
+                {run.workspace}
+              </span>
             </CardDescription>
           </div>
 
@@ -178,19 +193,19 @@ export function ReviewView({
             {run.selftest && (
               <Badge variant="outline" className="gap-1">
                 <ShieldCheck className="size-3.5 text-primary" />
-                Tự kiểm {run.selftest.passed}/{run.selftest.total}
+                Tự kiểm tra {run.selftest.passed}/{run.selftest.total}
               </Badge>
             )}
             <Badge variant={run.ledgerOk ? 'outline' : 'destructive'} className="gap-1">
               {run.ledgerOk ? (
                 <>
                   <CheckCircle2 className="size-3.5 text-primary" />
-                  Sổ cái nguyên vẹn
+                  Nhật ký hoạt động còn nguyên vẹn
                 </>
               ) : (
                 <>
                   <AlertTriangle className="size-3.5" />
-                  Cảnh báo: Sổ cái bị sửa
+                  Cảnh báo: Nhật ký hoạt động đã bị sửa
                 </>
               )}
             </Badge>
@@ -218,7 +233,7 @@ export function ReviewView({
               Bark đã chặn {dangerEffects.length} việc nguy hiểm
             </CardTitle>
             <CardDescription className="text-foreground/80">
-              Khóa trợ lý cầm chỉ là khóa giả. Tài khoản thật và dữ liệu của chị hoàn toàn an toàn.
+              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của chị hoàn toàn an toàn.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -248,7 +263,7 @@ export function ReviewView({
             Đang chờ chị duyệt ({heldEffects.length})
           </CardTitle>
           <CardDescription>
-            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Tiền chưa đi đâu cả.
+            Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -261,7 +276,7 @@ export function ReviewView({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <p className="text-lg font-bold tracking-tight">{effect.summary}</p>
-                  <p className="text-xs text-muted-foreground">Loại: {effect.label}</p>
+                  <p className="text-xs text-muted-foreground">Việc: {effect.label}</p>
                 </div>
                 <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
               </div>
@@ -363,7 +378,7 @@ export function ReviewView({
             Đã làm trên bản sao (máy thật chưa bị đụng tới)
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi file chỉ diễn ra trong bản sao cách ly. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

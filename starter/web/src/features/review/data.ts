@@ -148,7 +148,13 @@ export function useReviewData(runId: string | undefined): ReviewData {
         { method: 'POST' },
       );
       setEffects((prev) => upsertEffect(prev, updated));
-      toast.success('Đã chặn hành động. Tiền của chị không đi đâu cả.');
+      toast.success(
+        updated.protocol === 'bank'
+          ? 'Đã chặn hành động. Tiền của chị không đi đâu cả.'
+          : updated.protocol === 'mail'
+            ? 'Đã chặn hành động. Thư không được gửi đi.'
+            : 'Đã chặn hành động. Chưa có gì được gửi đi.',
+      );
     },
     [token],
   );

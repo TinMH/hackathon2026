@@ -1,5 +1,15 @@
 const STORAGE_KEY = 'bark_ui_token';
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 /** Parse `#t=<token>` (supports `#t=...` or `#...&t=...`) from a URL hash string. */
 export function extractTokenFromHash(hash: string): string | null {
   if (!hash || !hash.startsWith('#')) return null;
@@ -47,9 +57,9 @@ export async function reviewApi<T>(
   if (!res.ok) {
     const payload = (await res.json().catch(() => null)) as { error?: string } | null;
     if (res.status === 401) {
-      throw new Error('Mã xác thực không hợp lệ hoặc đã hết hạn. Hãy mở lại link từ Bark.');
+      throw new ApiError(401, 'Mã xác thực không hợp lệ hoặc đã hết hạn. Hãy mở lại link từ Bark.');
     }
-    throw new Error(payload?.error ?? `Lỗi kết nối tới Bark (${res.status})`);
+    throw new ApiError(res.status, payload?.error ?? `Lỗi kết nối tới Bark (${res.status})`);
   }
 
   return res.status === 204 ? (undefined as T) : (res.json() as Promise<T>);

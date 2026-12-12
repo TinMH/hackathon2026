@@ -5,8 +5,7 @@ import { cn } from '@/lib/utils';
 
 const NAV = [
   { to: '/', label: 'Trang chủ' },
-  { to: '/review/r-demo', label: 'Duyệt phiên' },
-  // { to: '/dashboard', label: 'Dashboard' },
+  { to: '/runs', label: 'Danh sách phiên' },
 ];
 
 export function AppShell() {
@@ -14,7 +13,7 @@ export function AppShell() {
     <div className="min-h-dvh bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-          <span className="font-semibold tracking-tight">Hackathon App</span>
+          <span className="font-semibold tracking-tight">Bark</span>
           <nav className="flex gap-1">
             {NAV.map((n) => (
               <NavLink

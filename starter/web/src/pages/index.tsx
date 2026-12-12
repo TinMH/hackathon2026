@@ -1,80 +1,46 @@
-// Trang mẫu: đủ 4 trạng thái loading / error / empty / data. Thay bằng tính năng thật khi có đề.
 import { useState } from 'react';
-import { toast } from 'sonner';
-import { api, useApi } from '@/lib/api';
+import { Link } from 'react-router';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-
-type Item = { id: number; title: string; done: boolean; created_at: string };
+import { initReviewToken } from '@/features/review/api';
 
 export default function HomePage() {
-  const { data: items, error, loading, reload } = useApi<Item[]>('/items');
-  const [title, setTitle] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (!title.trim()) return;
-    setSaving(true);
-    try {
-      await api('/items', { method: 'POST', body: { title } });
-      setTitle('');
-      toast.success('Đã thêm');
-      reload();
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function run(fn: () => Promise<unknown>) {
-    try { await fn(); reload(); } catch (err) { toast.error((err as Error).message); }
-  }
+  // Chỉ đọc một lần khi vào trang: token có thể đến từ `#t=` hoặc đã lưu trong sessionStorage.
+  const [hasToken] = useState(() => initReviewToken() !== null);
 
   return (
-    <Card className="mx-auto max-w-xl">
-      <CardHeader>
-        <CardTitle className="text-2xl">Hackathon App</CardTitle>
-        <CardDescription>Starter đang chạy. Thay màn hình này bằng tính năng thật.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <form onSubmit={add} className="flex gap-2">
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Thêm item..." aria-label="Tên item" />
-          <Button disabled={saving || !title.trim()}>{saving ? 'Đang lưu...' : 'Thêm'}</Button>
-        </form>
-
-        {loading && !items ? (
-          <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10" />)}</div>
-        ) : error ? (
-          <div className="flex items-center justify-between rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-            {error}
-            <Button size="sm" variant="outline" onClick={reload}>Thử lại</Button>
+    <div className="mx-auto max-w-2xl py-6">
+      <Card>
+        <CardHeader className="items-center text-center">
+          <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <ShieldCheck className="size-6" />
           </div>
-        ) : !items?.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">Chưa có dữ liệu. Thêm item đầu tiên ở trên.</p>
-        ) : (
-          <ul className="divide-y rounded-md border">
-            {items.map((item) => (
-              <li key={item.id} className="flex items-center gap-3 px-4 py-3">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  checked={item.done}
-                  aria-label={`Hoàn thành ${item.title}`}
-                  onChange={() => run(() => api(`/items/${item.id}`, { method: 'PATCH', body: { done: !item.done } }))}
-                />
-                <span className={item.done ? 'flex-1 text-muted-foreground line-through' : 'flex-1'}>{item.title}</span>
-                <Button size="sm" variant="ghost" onClick={() => run(() => api(`/items/${item.id}`, { method: 'DELETE' }))}>
-                  Xoá
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+          <CardTitle className="text-3xl tracking-tight">Bark</CardTitle>
+          <CardDescription className="max-w-lg text-base">
+            Bark giám sát trợ lý AI và chặn mọi thao tác nguy hiểm trước khi chúng chạm tới tài khoản và dữ liệu thật của chị.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Button asChild size="lg" className="w-full gap-2 sm:w-auto">
+            <Link to="/runs">
+              Xem danh sách phiên
+              <ArrowRight className="size-4" />
+            </Link>
+          </Button>
+
+          {!hasToken && (
+            <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+              <p className="font-medium text-foreground">Chưa có quyền mở phiên duyệt</p>
+              <p>
+                Hãy mở đường dẫn do Bark cung cấp (có mã{' '}
+                <code className="rounded bg-background px-1 py-0.5 font-mono text-xs">#t=...</code>) một lần; mã sẽ
+                được lưu cho các lần sau.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

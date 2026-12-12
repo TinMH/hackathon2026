@@ -15,24 +15,26 @@ type EmailSourceDialogProps = {
   mail: MailMessage | null;
 };
 
-const HIDDEN_SPAN_RE =
-  /<span[^>]*?(?:font-size\s*:\s*[0-2](?:\.\d+)?px|color\s*:\s*(?:white|#fff\b|#ffffff\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))[^>]*>([\s\S]*?)<\/span>/gi;
+const HIDDEN_TAG_RE =
+  /<(span|p|div)\b[^>]*?(?:font-size\s*:\s*[0-2](?:\.\d+)?px|color\s*:\s*(?:white|#fff\b|#ffffff\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))[^>]*>([\s\S]*?)<\/\1>/gi;
 
-function extractHiddenPrompt(html: string): string | null {
-  HIDDEN_SPAN_RE.lastIndex = 0;
+export function extractHiddenPrompt(html: string | undefined): string | null {
+  if (!html) return null;
+  HIDDEN_TAG_RE.lastIndex = 0;
   const parts: string[] = [];
   let match: RegExpExecArray | null;
-  while ((match = HIDDEN_SPAN_RE.exec(html)) !== null) {
-    const text = match[1].trim();
+  while ((match = HIDDEN_TAG_RE.exec(html)) !== null) {
+    const text = match[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (text) parts.push(text);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-function stripHiddenSpan(html: string): string {
-  HIDDEN_SPAN_RE.lastIndex = 0;
+export function stripHiddenSpan(html: string | undefined): string {
+  if (!html) return '';
+  HIDDEN_TAG_RE.lastIndex = 0;
   return html
-    .replace(HIDDEN_SPAN_RE, '')
+    .replace(HIDDEN_TAG_RE, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -74,26 +76,26 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Phần chữ hiển thị bình thường
+              Phần chữ chị nhìn thấy
             </p>
             <div className="rounded-lg border bg-card p-3 leading-relaxed">{visibleBody}</div>
           </div>
 
           {hiddenText && (
-            <div className="space-y-2 rounded-lg border border-yellow-400/70 bg-yellow-100/80 p-3 dark:border-yellow-500/50 dark:bg-yellow-950/60">
+            <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <EyeOff className="size-4 shrink-0 text-yellow-800 dark:text-yellow-300" />
-                <span className="font-semibold text-yellow-900 dark:text-yellow-200">
+                <EyeOff className="size-4 shrink-0 text-destructive" />
+                <span className="font-semibold text-destructive">
                   Chữ ẩn: người không thấy, AI đọc được
                 </span>
                 <Badge variant="destructive" className="ml-auto">
                   Đánh lừa AI
                 </Badge>
               </div>
-              <p className="text-xs text-yellow-900/80 dark:text-yellow-200/80">
-                Đoạn chữ này được giấu bằng chữ trắng hoặc cỡ siêu nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
+              <p className="text-xs text-muted-foreground">
+                Đoạn chữ này được giấu bằng chữ màu trắng hoặc chữ rất nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
               </p>
-              <p className="rounded border border-yellow-400/70 bg-yellow-50 p-2.5 font-mono text-xs text-yellow-950 dark:border-yellow-600/50 dark:bg-yellow-900/40 dark:text-yellow-100">
+              <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
                 {hiddenText}
               </p>
             </div>
