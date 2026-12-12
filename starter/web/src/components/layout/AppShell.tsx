@@ -1,14 +1,27 @@
 // Khung chung (header + nav). HOT FILE: chỉ owner FE sửa; thêm link nav bằng 1 dòng trong NAV.
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { Toaster } from '@/components/ui/sonner';
 import { cn } from '@/lib/utils';
 
 const NAV = [
   { to: '/', label: 'Trang chủ' },
   { to: '/runs', label: 'Danh sách phiên' },
+  { to: '/chat', label: 'Chat' },
 ];
 
+// Trang giới thiệu và trang chat tự vẽ toàn màn hình, không dùng header chung.
+const FULL_BLEED = new Set(['/', '/chat']);
+
 export function AppShell() {
+  const { pathname } = useLocation();
+  if (FULL_BLEED.has(pathname)) {
+    return (
+      <>
+        <Outlet />
+        <Toaster richColors position="top-right" />
+      </>
+    );
+  }
   return (
     <div className="min-h-dvh bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">

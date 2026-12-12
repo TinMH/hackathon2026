@@ -122,3 +122,61 @@
     @apply bg-background text-foreground;
     }
 }
+/* ===== Bark · bản vẽ kỹ thuật (teardown / cutaway) ===== */
+@theme {
+    --color-draft-bg: #F3EFE7;
+    --color-draft-paper: #FAF7F2;
+    --color-draft-line: #DBD4C7;
+    --color-draft-ink: #1C1B19;
+    --color-draft-muted: #6E695F;
+    --color-draft-subtle: #9C968A;
+    --color-draft-orange: #C95925;
+    --color-draft-orange-hover: #B14A1B;
+    --color-draft-safe: #236443;
+    --color-draft-dark: #0E0E0D;
+    --color-draft-dark-card: #151513;
+    --color-draft-dark-line: #262522;
+    --font-draft-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --animate-packet: packet-slide 0.9s linear infinite;
+    --animate-enter: fade-slide-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --animate-blink: caret-blink 1s steps(1) infinite;
+}
+
+@keyframes packet-slide { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes fade-slide-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes caret-blink { 50% { opacity: 0; } }
+
+@utility blueprint-grid {
+    background-color: var(--color-draft-bg);
+    background-image:
+        linear-gradient(to right, rgb(28 27 25 / 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(28 27 25 / 0.055) 1px, transparent 1px),
+        linear-gradient(to right, rgb(28 27 25 / 0.022) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(28 27 25 / 0.022) 1px, transparent 1px);
+    background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+}
+
+@utility spec-sheet {
+    background: rgb(250 247 242 / 0.92);
+    backdrop-filter: blur(8px);
+    border: 1px solid #D8D1C4;
+}
+
+/* Mặt cắt: gạch chéo như phần vật liệu bị cắt trên bản vẽ */
+@utility hatch {
+    background-image: repeating-linear-gradient(135deg, rgb(28 27 25 / 0.16) 0 1px, transparent 1px 7px);
+}
+@utility hatch-orange {
+    background-image: repeating-linear-gradient(135deg, rgb(201 89 37 / 0.35) 0 1px, transparent 1px 6px);
+}
+
+@utility wordmark-tight {
+    letter-spacing: -0.055em;
+    line-height: 0.94;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-packet, .animate-enter, .animate-blink { animation: none; }
+}
+
+html:has(.blueprint-grid) { scroll-behavior: smooth; }
