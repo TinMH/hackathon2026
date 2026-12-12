@@ -1,6 +1,7 @@
 // Mô hình mô phỏng: chỉ đọc văn bản ĐÃ QUA CỔNG (nhãn ⟦…⟧, dòng đã gỡ), trả lời bằng nhãn y như mô hình thật.
 // Câu trả lời được hoàn nguyên ở phía Bark trước khi hiện cho người dùng.
 import { fold, type GatewayResult } from './gateway';
+import { UNDO_SECONDS, type PendingAction } from './actions';
 
 const labelsOf = (g: GatewayResult, kind: string) => g.findings.filter((f) => f.kind === kind).map((f) => f.placeholder);
 
@@ -95,6 +96,13 @@ export function heldNote(title: string, irreversible: boolean): string {
     `Mình đã chuẩn bị lệnh **${title.toLowerCase()}**, nhưng **chưa thực hiện**: Bark giữ lại vì đây là việc ${irreversible ? 'không hoàn tác được' : 'có tác động ra bên ngoài'}.`,
     'Bạn xem lý do trong thẻ bên dưới rồi bấm **KHÔNG CHO PHÉP** hoặc **Cho phép**.',
   ].join('\n');
+}
+
+/** Lời trợ lý khi Bark cho làm luôn vì quay lại được (xóa có Hoàn tác, thư Hủy được trong vài giây). */
+export function doneNote(a: PendingAction): string {
+  const target = a.details.find((d) => d.label === 'Đối tượng' || d.label === 'Người nhận')?.value;
+  if (a.kind === 'delete') return `Xong, mình đã xóa${target ? ` **${target}**` : ''}. Bark chụp lại trước khi xóa, nên nếu lỡ tay bạn bấm **Hoàn tác** bên dưới.`;
+  return `Mình đã xếp thư gửi${target ? ` tới **${target}**` : ''}. Bạn có ${UNDO_SECONDS} giây để bấm **Hủy** nếu đổi ý.`;
 }
 
 /** Nhắc mô hình thật: lệnh rủi ro do Bark giữ, mô hình không được nói là đã làm. */
