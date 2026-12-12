@@ -77,7 +77,7 @@ export const DEFAULT_HARNESS: Harness = {
     },
     { id: 'mcp-bank', name: 'mock-bank', transport: 'http', url: 'http://127.0.0.1:4001/mcp', env: { BANK_API_KEY: 'bank-live-key-demo-1234' }, enabled: false },
   ],
-  model: { providerId: 'mo-phong', model: 'bark-mo-phong', effort: 'medium', maxTokens: 16000 },
+  model: { harnessId: 'kilo-code', providerId: 'mo-phong', model: 'bark-mo-phong', effort: 'medium', maxTokens: 16000 },
   api: { keys: {}, baseUrls: {}, timeoutSec: 60 },
   customProviders: [],
   extraModels: {},

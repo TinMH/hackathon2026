@@ -11,7 +11,7 @@ import { passGateway } from '@/features/chat/gateway';
 import { simulateModel } from '@/features/chat/reply';
 import { uid, useConversations, type AssistantMsg, type Conversation, type UserMsg } from '@/features/chat/store';
 import { HarnessPanel, type HarnessTab } from '@/features/harness/HarnessPanel';
-import { getProvider } from '@/features/harness/catalog';
+import { getHarnessDef, getProvider } from '@/features/harness/catalog';
 import { compileHarness } from '@/features/harness/compile';
 import { ModelError, isSimulated, modelLabel, providerReady, streamModel, type ChatTurn } from '@/features/harness/providers';
 import { useHarness } from '@/features/harness/store';
@@ -130,7 +130,7 @@ export default function ChatPage() {
         queued = false;
         if (abortRef.current === ctrl) setRaw(acc, { model: label });
       });
-    }, ctrl.signal)
+    }, ctrl.signal, { sessionKey: convId })
       .then((r) => {
         if (abortRef.current !== ctrl) return;
         setRaw(r.note ? `${acc}\n\n_${r.note}_` : acc, { model: r.model });
@@ -266,12 +266,12 @@ export default function ChatPage() {
           <button
             type="button"
             onClick={() => setPanel('model')}
-            title="Đổi model"
+            title="Đổi harness và model"
             className="hidden min-w-0 max-w-[300px] items-center gap-1.5 rounded-full border border-draft-line px-3 py-1.5 font-draft-mono text-[11px] text-draft-ink transition-colors hover:bg-draft-ink/5 lg:flex"
           >
             <span className={cn('size-1.5 shrink-0 rounded-full', isSimulated(harness) ? 'bg-draft-subtle' : providerReady(harness) ? 'bg-draft-orange' : 'bg-draft-safe')} />
             <span className="truncate">
-              {!isSimulated(harness) && <span className="text-draft-muted">{getProvider(harness).name} · </span>}
+              <span className="text-draft-muted">{getHarnessDef(harness.model.harnessId).name} → Bark → {!isSimulated(harness) && `${getProvider(harness).name} · `}</span>
               {modelLabel(harness)}
             </span>
           </button>
