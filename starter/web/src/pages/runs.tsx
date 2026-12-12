@@ -117,9 +117,9 @@ export default function RunsPage() {
               to={`/review/${encodeURIComponent(run.id)}`}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 shadow-xs transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
-              <div className="space-y-1">
+              <div className="min-w-0 max-w-full space-y-1">
                 <p className="font-mono text-sm font-semibold">{run.id}</p>
-                <p className="text-sm text-muted-foreground">{run.workspace}</p>
+                <p className="break-all text-sm text-muted-foreground">{run.workspace}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{PROFILE_LABELS[run.profile]}</Badge>
