@@ -8,9 +8,10 @@ type Props = {
   onSend: (text: string, attachment?: string) => void;
   onStop: () => void;
   draft?: { text: string; attachment?: string; n: number };
+  footnote: string;
 };
 
-export function Composer({ busy, onSend, onStop, draft }: Props) {
+export function Composer({ busy, onSend, onStop, draft, footnote }: Props) {
   const [text, setText] = useState('');
   const [attachment, setAttachment] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -106,9 +107,7 @@ export function Composer({ busy, onSend, onStop, draft }: Props) {
           )}
         </div>
       </div>
-      <p className="mt-2 text-center text-[11px] text-draft-subtle">
-        Chế độ mô phỏng: cổng Bark chạy ngay trên trình duyệt, che dữ liệu nhạy cảm trước khi gửi lên mô hình.
-      </p>
+      <p className="mt-2 text-center text-[11px] text-draft-subtle">{footnote}</p>
     </div>
   );
 }
