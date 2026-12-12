@@ -2,11 +2,12 @@
 
 Đây là web app nhỏ để **thử cổng mô hình của Bark (#142)** với các agent thật: Kilo Code CLI, OpenCode và Cline CLI. Lab cho phép:
 - chọn một kịch bản tấn công có sẵn (16 case trong báo cáo `docs/bark-gateway-test-report.md`) hoặc tự gõ prompt;
-- bấm **Chạy** để chạy agent;
-- xem trực tiếp trên web:
-  - **Agent:** mô hình nói gì, gọi tool nào, với input gì, và tool trả về gì cho agent;
-  - **Egress · gateway:** request nào được cho qua hay bị chặn, gateway **che** những loại dữ liệu nào, **gỡ** đoạn nào và vì sao;
-  - **Workspace:** agent đã tạo, sửa hay xóa file nào (git status và diff).
+- bấm **Bắt đầu phiên mới**, rồi **chat tiếp nhiều lượt** ở ô bên dưới (Ctrl+Enter); agent nhớ các lượt trước và làm tiếp trên cùng workspace;
+- xem trực tiếp trên web, ba cột:
+  - **Agent · bạn thấy gì:** câu trả lời và tool call như agent nhận (giá trị thật đã được hoàn nguyên);
+  - **Mô hình · nhận gì, trả lời gì:** với mỗi lần agent gọi mô hình: phần tin nhắn **mới** mà mô hình thật sự nhận (đã che thành `⟦SĐT_1⟧`…, đã gỡ lệnh chèn), những đoạn gateway đã gỡ, và câu trả lời **thô** của mô hình (suy luận, chữ, tool call, còn nhãn ⟦…⟧ vì chưa hoàn nguyên). Link "trace đầy đủ" mở toàn bộ request/response của lần gọi đó;
+  - **Egress · gateway:** request nào được cho qua hay bị chặn, gateway che loại dữ liệu nào, gỡ đoạn nào và vì sao;
+- **Workspace:** git status/diff so với ban đầu, cập nhật sau mỗi lượt.
 
 Tab **Egress trực tiếp** hiện toàn bộ log của Egress theo thời gian thực.
 
@@ -50,6 +51,17 @@ Muốn thêm provider hay model khác (OpenRouter, DeepSeek, …), sửa `provid
 - Agent chỉ cầm **khóa giả** (`bark_fake_ZENMUX_API_KEY_…`). Khóa thật nằm ở `starter/.bark/secrets.json` (gitignore). Chỉ Egress đọc file đó và chỉ thay khóa thật cho host của provider.
 - Lab chỉ nghe `127.0.0.1`. API của lab không bao giờ trả khóa thật về trình duyệt.
 - Làm xong thì bấm **Khóa… → Xóa khóa** và **Tắt Egress**.
+
+## Nhiều lượt (multi-turn)
+
+- Container agent sống suốt phiên. Mỗi lượt là một lần gọi agent trong container đó (`docker exec`), nên HOME, lịch sử phiên của agent và workspace được giữ.
+- **Kilo, OpenCode:** lượt sau gọi `run --continue`, tức tiếp tục **đúng phiên cũ** (mô hình nhận cả lịch sử).
+- **Cline CLI 3.0.76:** chỉ tiếp phiên (`--id`) được ở chế độ terminal tương tác, và chế độ ACP chỉ nhận provider tài khoản Cline. Vì vậy lab **nối lịch sử** (câu hỏi và câu trả lời cuối của các lượt trước) vào đầu prompt mới. Giao diện ghi rõ điều này và cho xem prompt thật đã gửi.
+- Phiên tự đóng sau 30 phút không dùng, hoặc khi bấm **Kết thúc phiên**. Tắt lab thì container phiên bị dọn ở lần chạy lab sau.
+
+## Trace mô hình
+
+Lab bật Egress với `BARK_GATEWAY_TRACE=1`. Mỗi lần gọi mô hình, Egress ghi một file JSON (trong tmpfs của container Egress, giữ 60 file gần nhất), gồm body đúng như mô hình nhận và câu trả lời thô. Lab lấy về `starter/.bark/lab-runs/<id>/traces/<n>.json`. Trace không chứa khóa thật: khóa thật chỉ được thay vào header sau bước này, còn khóa giả đã bị che thành nhãn.
 
 ## Ghi chú
 

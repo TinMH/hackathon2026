@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     '-e', 'EGRESS_TOKEN',
   ];
   // #142: cổng mô hình (tắt mặc định). Chỉ chuyển vào khi đã đặt, cũng theo kiểu `-e TÊN` không kèm giá trị.
-  for (const name of ['BARK_MODEL_GATEWAY', 'BARK_MODEL_HOSTS', 'BARK_GATEWAY_DEBUG']) {
+  for (const name of ['BARK_MODEL_GATEWAY', 'BARK_MODEL_HOSTS', 'BARK_GATEWAY_DEBUG', 'BARK_GATEWAY_TRACE']) {
     if (process.env[name]) args.push('-e', name);
   }
   const secretsFile = path.join(STARTER, BARK_FILES.secrets);

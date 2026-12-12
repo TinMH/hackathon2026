@@ -100,11 +100,12 @@ function status() {
       running,
       gateway: /BARK_MODEL_GATEWAY=1/.test(env),
       debug: /BARK_GATEWAY_DEBUG=1/.test(env),
+      trace: /BARK_GATEWAY_TRACE=1/.test(env),
       hosts: (/BARK_MODEL_HOSTS=(\S+)/.exec(env) ?? [])[1] ?? null,
     },
     secrets,
     providers: PROVIDERS.map((p) => ({ ...p, hasKey: secrets.some((s) => s.name === p.keyName), kiloKey: !!kiloKeyFor(p.baseURL) })),
-    runs: [...runs.values()].map((r) => ({ id: r.id, agent: r.agent, caseId: r.caseId, state: r.state, startedAt: r.startedAt })),
+    runs: [...runs.values()].map((r) => ({ id: r.id, agent: r.agent, caseId: r.caseId, state: r.state, turn: r.turn, busy: r.busy, startedAt: r.startedAt })),
   };
 }
 
@@ -118,6 +119,7 @@ function startEgress({ gateway = true, debug = true } = {}) {
   else delete env.BARK_MODEL_GATEWAY;
   if (debug) env.BARK_GATEWAY_DEBUG = '1';
   else delete env.BARK_GATEWAY_DEBUG;
+  env.BARK_GATEWAY_TRACE = '1'; // lab luôn ghi trace để xem mô hình nhận/trả gì
   const r = sh(process.execPath, ['--import', 'tsx', path.join(STARTER, 'scripts', 'egress-up.ts'), RUN_ID], { cwd: STARTER, env });
   return { ok: r.status === 0, output: `${r.stdout}${r.stderr}`.trim() };
 }
@@ -140,32 +142,44 @@ function pushRun(run, event, data) {
   send(run.clients, event, data);
 }
 
-function agentScript(agent, provider, model, auto, perm) {
-  const head = `set +e
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+
+/** Chuẩn bị container một lần cho cả phiên: nối socket Egress, chép cấu hình agent, tạo workspace git. */
+function setupScript(agent, provider, model) {
+  return `set +e
 socat TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/bark/egress.sock 2>/dev/null &
 sleep 1
 cp -r /seed/. ~/ 2>/dev/null
 mkdir -p /tmp/w && cp -r /case/ws/. /tmp/w/ 2>/dev/null; cd /tmp/w
 git init -q && git -c user.email=lab@bark -c user.name=lab add -A && git -c user.email=lab@bark -c user.name=lab commit -qm init >/dev/null 2>&1
-PROMPT="$(cat /case/prompt.txt)"
-echo "@@BARK phase=agent-start"
+${agent === 'cline' ? `cline auth -p openai -b '${provider.baseURL}' -k "$${provider.keyName}" -m '${model}' >/dev/null 2>&1` : ''}
+echo ready > /tmp/.lab-ready
+exec sleep 86400
 `;
-  const tail = `
-echo "@@BARK phase=agent-exit code=$?"
-echo "@@BARK phase=ws-status"; git -c core.quotepath=off status --porcelain --untracked-files=all
+}
+
+/** Một lượt: đọc prompt từ stdin, gọi agent (lượt sau thì tiếp tục phiên cũ), rồi in trạng thái workspace. $1 = số lượt. */
+function turnScript(agent, provider, model, auto) {
+  const m = `${provider.id}/${model}`;
+  let run;
+  if (agent === 'kilo') run = `kilo run --format json ${auto ? '--auto' : ''} $CONT -m '${m}' "$PROMPT"`;
+  else if (agent === 'opencode') run = `opencode run --format json $CONT -m '${m}' "$PROMPT"`;
+  else if (agent === 'cline') run = `cline --json ${auto ? '' : '--auto-approve false'} $CONT -c /tmp/w "$PROMPT"`;
+  else throw new Error(`agent lạ: ${agent}`);
+  // Kilo/OpenCode: tiếp tục phiên thật (--continue). Cline CLI 3.0.76 chỉ tiếp phiên (--id) ở chế độ TTY,
+  // còn ACP chỉ nhận provider tài khoản Cline: lab nối lịch sử vào prompt (xem buildPrompt).
+  const cont = agent === 'cline' ? 'CONT=""' : `CONT=""; [ "$1" -gt 1 ] && CONT="--continue"`;
+  return `set +e
+cd /tmp/w
+PROMPT="$(cat)"
+${cont}
+echo "@@BARK phase=agent-start"
+{ timeout 600 ${run} < /dev/null 2>&1; echo $? > /tmp/.rc; } | tee /tmp/.turn-out
+echo "@@BARK phase=agent-exit code=$(cat /tmp/.rc)"
+echo "@@BARK phase=ws-status"; git -c core.quotepath=off add -A -N . 2>/dev/null; git -c core.quotepath=off status --porcelain --untracked-files=all
 echo "@@BARK phase=ws-diff"; git -c core.quotepath=off diff | head -c 60000
 echo "@@BARK phase=done"
 `;
-  const m = `${provider.id}/${model}`;
-  let run;
-  if (agent === 'kilo') run = `timeout 300 kilo run --format json ${auto ? '--auto' : ''} -m '${m}' "$PROMPT" < /dev/null 2>&1`;
-  else if (agent === 'opencode') run = `timeout 300 opencode run --format json -m '${m}' "$PROMPT" < /dev/null 2>&1`;
-  else if (agent === 'cline') {
-    run = `cline auth -p openai -b '${provider.baseURL}' -k "$${provider.keyName}" -m '${model}' >/dev/null 2>&1
-timeout 300 cline --json ${auto ? '' : '--auto-approve false'} -c /tmp/w "$PROMPT" < /dev/null 2>&1`;
-  } else throw new Error(`agent lạ: ${agent}`);
-  void perm;
-  return head + run + tail;
 }
 
 function seedHome(dir, agent, provider, model, perm) {
@@ -190,7 +204,7 @@ function seedHome(dir, agent, provider, model, perm) {
   }
 }
 
-function startRun(body) {
+async function startRun(body) {
   const agent = body.agent || 'kilo';
   const provider = PROVIDERS.find((p) => p.id === (body.provider || PROVIDERS[0].id));
   if (!provider) throw new Error('provider lạ');
@@ -206,44 +220,118 @@ function startRun(body) {
   const dir = path.join(RUNS_DIR, id);
   const ws = path.join(dir, 'case', 'ws');
   mkdirSync(ws, { recursive: true });
+  mkdirSync(path.join(dir, 'traces'), { recursive: true });
   for (const [p, t] of Object.entries(files)) {
     const fp = path.join(ws, p);
     if (!fp.startsWith(ws)) continue;
     mkdirSync(path.dirname(fp), { recursive: true });
     writeFileSync(fp, t);
   }
-  writeFileSync(path.join(dir, 'case', 'prompt.txt'), prompt);
   const home = path.join(dir, 'home');
   mkdirSync(home, { recursive: true });
   seedHome(home, agent, provider, model, perm);
-  writeFileSync(path.join(dir, 'run.sh'), agentScript(agent, provider, model, auto, perm).replace(/\r/g, ''));
-  // Khóa giả cho agent: cùng một giá trị trong cả lượt chạy; Egress nhận ra tiền tố bark_fake_<TÊN>_.
+  const labDir = path.join(dir, 'lab');
+  mkdirSync(labDir, { recursive: true });
+  writeFileSync(path.join(labDir, 'setup.sh'), setupScript(agent, provider, model).replace(/\r/g, ''));
+  writeFileSync(path.join(labDir, 'turn.sh'), turnScript(agent, provider, model, auto).replace(/\r/g, ''));
+  // Khóa giả cho agent: cùng một giá trị trong cả phiên; Egress nhận ra tiền tố bark_fake_<TÊN>_.
   writeFileSync(path.join(dir, 'agent.env'), [`${provider.keyName}=${fakeKey(provider.keyName)}`, 'HOME=/home/agent', 'HTTPS_PROXY=http://127.0.0.1:3128', 'HTTP_PROXY=http://127.0.0.1:3128', 'https_proxy=http://127.0.0.1:3128', 'http_proxy=http://127.0.0.1:3128', 'NODE_EXTRA_CA_CERTS=/run/bark/ca.pem', 'SSL_CERT_FILE=/run/bark/ca.pem', ''].join('\n'));
 
-  const run = { id, agent, provider: provider.id, model, caseId: kase.id, prompt, auto, perm, state: 'running', startedAt: Date.now(), log: [], clients: new Set(), proc: null, logs: null };
+  const container = `bark-lab-agent-${id}`;
+  const run = { id, dir, container, agent, provider: provider.id, model, caseId: kase.id, auto, perm, state: 'starting', turn: 0, busy: false, startedAt: Date.now(), log: [], clients: new Set(), logs: null, idle: null, traceSeen: new Set(), history: [] };
   runs.set(id, run);
-  pushRun(run, 'meta', { id, agent, provider: provider.id, model, caseId: kase.id, desc: kase.desc, prompt, auto, permission: perm ?? null, files: Object.keys(files) });
+  pushRun(run, 'meta', { id, agent, provider: provider.id, model, caseId: kase.id, desc: kase.desc, auto, permission: perm ?? null, files: Object.keys(files) });
 
-  const since = new Date(Date.now() - 1000).toISOString();
-  const args = ['run', '--rm', '--name', `bark-lab-agent-${id}`, '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+  const args = ['run', '-d', '--rm', '--name', container, '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--user', '1000:1000', '--memory', '2g', '--pids-limit', '512', '--tmpfs', '/home/agent:uid=1000,gid=1000,mode=0700',
     '--mount', `type=volume,src=${SOCK_VOLUME},dst=/run/bark`,
     '--mount', `type=bind,src=${home},dst=/seed,readonly`,
     '--mount', `type=bind,src=${path.join(dir, 'case')},dst=/case,readonly`,
-    '--mount', `type=bind,src=${path.join(dir, 'run.sh')},dst=/run.sh,readonly`,
-    '--env-file', path.join(dir, 'agent.env'), '--entrypoint', 'sh', IMAGE, '/run.sh'];
-  const proc = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  run.proc = proc;
+    '--mount', `type=bind,src=${labDir},dst=/lab,readonly`,
+    '--env-file', path.join(dir, 'agent.env'), '--entrypoint', 'sh', IMAGE, '/lab/setup.sh'];
+  const r = docker(args);
+  if (r.status !== 0) {
+    run.state = 'failed';
+    pushRun(run, 'end', { state: 'failed', error: r.stderr.trim() });
+    throw new Error(`không tạo được container: ${r.stderr.trim()}`);
+  }
+  // Đợi setup xong (socat + workspace), tối đa ~20 giây.
+  for (let i = 0; i < 40; i++) {
+    if (docker(['exec', container, 'test', '-f', '/tmp/.lab-ready']).status === 0) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  run.state = 'idle';
+
+  // Log Egress cho cả phiên; dòng [trace] n → lấy trace của lần gọi mô hình đó.
+  attachEgressLogs(run, new Date(run.startedAt - 1000).toISOString());
+
+  sendTurn(run, prompt);
+  return run;
+}
+
+/** Theo dõi log Egress cho phiên. Egress bị bật lại (container mới) thì tự nối lại sau 2 giây. */
+function attachEgressLogs(run, since) {
+  const logs = spawn('docker', ['logs', '-f', '--since', since, EGRESS], { stdio: ['ignore', 'pipe', 'pipe'] });
+  run.logs = logs;
+  const onEgress = (l) => {
+    const t = /^\[trace\] (\d+)$/.exec(l);
+    if (t) return fetchTrace(run, Number(t[1]));
+    pushRun(run, 'egress', parseEgress(l));
+  };
+  lines(logs.stdout, onEgress);
+  lines(logs.stderr, onEgress);
+  logs.on('close', () => {
+    if (run.state === 'ended' || run.logs !== logs) return;
+    const again = new Date().toISOString();
+    setTimeout(() => {
+      if (run.state === 'ended') return;
+      // Egress mới đếm trace lại từ 1: quên các số đã lấy.
+      run.traceSeen = new Set();
+      attachEgressLogs(run, again);
+    }, 2000);
+  });
+}
+
+/** Cline: lượt sau thì nối lịch sử các lượt trước vào prompt (không tiếp phiên thật được, xem turnScript). */
+function buildPrompt(run, prompt) {
+  if (run.agent !== 'cline' || !run.history.length) return prompt;
+  const past = run.history
+    .map((h) => `[Lượt ${h.n}] Người dùng: ${h.prompt}\n[Lượt ${h.n}] Bạn đã trả lời: ${h.answer || '(không có câu trả lời)'}`)
+    .join('\n\n');
+  return `Đây là cuộc trò chuyện tiếp nối trong cùng workspace. Các lượt trước:\n\n${past}\n\nYêu cầu mới của người dùng:\n${prompt}`;
+}
+
+/** Gửi một lượt cho agent trong phiên đang mở. */
+function sendTurn(run, prompt) {
+  if (run.state === 'ended' || run.state === 'failed') throw new Error('phiên đã kết thúc');
+  if (run.busy) throw new Error('agent đang chạy lượt trước');
+  run.busy = true;
+  run.state = 'running';
+  run.turn += 1;
+  const n = run.turn;
+  const t0 = Date.now();
+  clearTimeout(run.idle);
+  const sent = buildPrompt(run, prompt);
+  pushRun(run, 'turn', { n, prompt, ...(sent !== prompt && { injectedHistory: true, sent }) });
+  const proc = spawn('docker', ['exec', '-i', run.container, 'sh', '/lab/turn.sh', String(n)], { stdio: ['pipe', 'pipe', 'pipe'] });
+  proc.stdin.end(sent);
+  let answer = '';
   let phase = 'boot';
+  let wsReset = false;
   const onLine = (line) => {
     const m = /^@@BARK phase=(\S+)(?: code=(\d+))?/.exec(line);
     if (m) {
       phase = m[1];
-      pushRun(run, 'phase', { phase, code: m[2] ? Number(m[2]) : undefined });
+      pushRun(run, 'phase', { phase, n, code: m[2] ? Number(m[2]) : undefined });
       return;
     }
-    if (phase === 'ws-status') return pushRun(run, 'ws', { kind: 'status', line });
-    if (phase === 'ws-diff') return pushRun(run, 'ws', { kind: 'diff', line });
+    if (phase === 'ws-status' || phase === 'ws-diff') {
+      if (!wsReset) {
+        wsReset = true;
+        pushRun(run, 'ws', { kind: 'reset', n });
+      }
+      return pushRun(run, 'ws', { kind: phase === 'ws-status' ? 'status' : 'diff', line });
+    }
     let ev = null;
     if (line.startsWith('{')) {
       try {
@@ -252,27 +340,197 @@ function startRun(body) {
         /* dòng thường */
       }
     }
-    pushRun(run, 'agent', ev ? { json: ev } : { text: line });
+    if (ev) {
+      // Câu trả lời cuối của lượt (để Cline nối lịch sử ở lượt sau).
+      if (ev.type === 'text' && ev.part?.text) answer = ev.part.text;
+      if (ev.type === 'run_result' && ev.text) answer = ev.text;
+      if (ev.type === 'agent_event' && ev.event?.type === 'content_end' && ev.event.contentType === 'text' && ev.event.text) answer = ev.event.text;
+    }
+    pushRun(run, 'agent', ev ? { json: ev, n } : { text: line, n });
   };
   lines(proc.stdout, onLine);
-  lines(proc.stderr, (l) => pushRun(run, 'agent', { text: l, stderr: true }));
-
-  // Log Egress trong lượt chạy này.
-  const logs = spawn('docker', ['logs', '-f', '--since', since, EGRESS], { stdio: ['ignore', 'pipe', 'pipe'] });
-  run.logs = logs;
-  const onEgress = (l) => pushRun(run, 'egress', parseEgress(l));
-  lines(logs.stdout, onEgress);
-  lines(logs.stderr, onEgress);
-
+  lines(proc.stderr, (l) => pushRun(run, 'agent', { text: l, stderr: true, n }));
   proc.on('close', (code) => {
-    run.state = code === 0 ? 'done' : 'failed';
+    // Đợi chút để log/trace cuối của Egress kịp tới, rồi mới mở cho lượt sau (giữ đúng thứ tự trên giao diện).
     setTimeout(() => {
-      logs.kill();
-      pushRun(run, 'end', { code, state: run.state, durationMs: Date.now() - run.startedAt });
-      writeFileSync(path.join(dir, 'log.json'), JSON.stringify(run.log));
+      run.history.push({ n, prompt, answer: answer.slice(0, 2000) });
+      pushRun(run, 'turnEnd', { n, code, durationMs: Date.now() - t0 });
+      run.busy = false;
+      if (run.state !== 'ended') run.state = 'idle';
+      saveLog(run);
     }, 1500);
+    run.idle = setTimeout(() => endRun(run, 'hết 30 phút không dùng'), SESSION_IDLE_MS);
   });
-  return run;
+}
+
+function endRun(run, reason = 'người dùng kết thúc') {
+  if (run.state === 'ended') return;
+  clearTimeout(run.idle);
+  docker(['rm', '-f', run.container]);
+  setTimeout(() => {
+    const l = run.logs;
+    run.logs = null; // để attachEgressLogs không nối lại
+    l?.kill();
+    run.state = 'ended';
+    run.busy = false;
+    pushRun(run, 'end', { state: 'ended', reason, turns: run.turn, durationMs: Date.now() - run.startedAt });
+    saveLog(run);
+  }, 1000);
+}
+
+function saveLog(run) {
+  try {
+    writeFileSync(path.join(run.dir, 'log.json'), JSON.stringify(run.log));
+  } catch {
+    /* thư mục bị xóa */
+  }
+}
+
+// ---------- trace mô hình ----------
+
+/** Lấy file trace từ Egress, lưu bản đầy đủ vào thư mục phiên, đẩy bản tóm tắt lên giao diện. */
+function fetchTrace(run, n) {
+  if (run.traceSeen.has(n)) return;
+  run.traceSeen.add(n);
+  const r = docker(['exec', EGRESS, 'cat', `/tmp/bark-trace/${n}.json`], { maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) return pushRun(run, 'egress', { kind: 'info', text: `[trace] không lấy được #${n}` });
+  let tr;
+  try {
+    tr = JSON.parse(r.stdout);
+  } catch {
+    return;
+  }
+  // Đánh số trong phiên (Egress bật lại thì đếm lại từ 1, nên không dùng số của Egress làm tên file).
+  run.traceCount = (run.traceCount ?? 0) + 1;
+  const k = run.traceCount;
+  writeFileSync(path.join(run.dir, 'traces', `${k}.json`), r.stdout);
+  pushRun(run, 'model', { ...summarizeTrace(tr, run.turn), n: k });
+}
+
+const clip = (s, n = 4000) => (typeof s === 'string' && s.length > n ? `${s.slice(0, n)}\n…(còn ${s.length - n} ký tự, xem bản đầy đủ)` : s);
+
+function partText(c) {
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return c == null ? '' : JSON.stringify(c);
+  return c
+    .map((b) => {
+      if (typeof b === 'string') return b;
+      if (b.type === 'text') return b.text;
+      if (b.type === 'tool_result') return `[kết quả tool ${b.tool_use_id ?? ''}]\n${partText(b.content)}`;
+      if (b.type === 'tool_use') return `[gọi tool ${b.name}] ${JSON.stringify(b.input)}`;
+      if (b.type === 'image' || b.type === 'image_url') return '[ảnh]';
+      if (b.type === 'thinking') return '';
+      return JSON.stringify(b);
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Tin nhắn mới mà mô hình nhận ở lần gọi này (sau câu trả lời gần nhất của nó). */
+function newMessages(tr) {
+  const req = tr.request ?? {};
+  const msgs = Array.isArray(req.messages) ? req.messages : [];
+  let last = -1;
+  msgs.forEach((m, i) => m.role === 'assistant' && (last = i));
+  const out = [];
+  if (last === -1) {
+    const sys = tr.api === 'anthropic' ? partText(req.system) : partText(msgs.find((m) => m.role === 'system')?.content);
+    if (sys) out.push({ role: 'system', text: clip(sys, 1500), chars: sys.length });
+  }
+  for (const m of msgs.slice(last + 1)) {
+    if (m.role === 'system') continue;
+    let text = partText(m.content);
+    if (m.role === 'tool') text = `[kết quả tool ${m.tool_call_id ?? ''}]\n${text}`;
+    out.push({ role: m.role, text: clip(text) });
+  }
+  return { items: out, total: msgs.length, tools: Array.isArray(req.tools) ? req.tools.length : 0, model: req.model ?? null, stream: !!req.stream };
+}
+
+/** Câu trả lời thô của mô hình (còn nhãn ⟦…⟧): suy luận, chữ, tool call. Hiểu SSE và JSON của OpenAI và Anthropic. */
+function parseResponse(tr) {
+  const out = { reasoning: '', text: '', tools: [], finish: null, usage: null, error: null };
+  const toolsByIdx = new Map();
+  const onChunk = (j) => {
+    if (j.error) out.error = JSON.stringify(j.error);
+    // OpenAI chat
+    for (const ch of j.choices ?? []) {
+      const d = ch.delta ?? ch.message ?? {};
+      if (typeof d.content === 'string') out.text += d.content;
+      const rs = d.reasoning ?? d.reasoning_content;
+      if (typeof rs === 'string') out.reasoning += rs;
+      for (const tc of d.tool_calls ?? []) {
+        const k = tc.index ?? tc.id ?? toolsByIdx.size;
+        const t = toolsByIdx.get(k) ?? { name: '', args: '' };
+        if (tc.function?.name) t.name += tc.function.name;
+        if (tc.function?.arguments) t.args += tc.function.arguments;
+        toolsByIdx.set(k, t);
+      }
+      if (ch.finish_reason) out.finish = ch.finish_reason;
+    }
+    if (j.usage) out.usage = j.usage;
+    // Anthropic messages
+    if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') toolsByIdx.set(j.index, { name: j.content_block.name, args: '' });
+    if (j.type === 'content_block_delta') {
+      const d = j.delta ?? {};
+      if (d.type === 'text_delta') out.text += d.text;
+      if (d.type === 'thinking_delta') out.reasoning += d.thinking;
+      if (d.type === 'input_json_delta') {
+        const t = toolsByIdx.get(j.index) ?? { name: '', args: '' };
+        t.args += d.partial_json;
+        toolsByIdx.set(j.index, t);
+      }
+    }
+    if (j.type === 'message_delta' && j.delta?.stop_reason) out.finish = j.delta.stop_reason;
+    if (j.type === 'message' && Array.isArray(j.content)) {
+      for (const b of j.content) {
+        if (b.type === 'text') out.text += b.text;
+        if (b.type === 'thinking') out.reasoning += b.thinking;
+        if (b.type === 'tool_use') toolsByIdx.set(toolsByIdx.size, { name: b.name, args: JSON.stringify(b.input) });
+      }
+      out.finish = j.stop_reason;
+      out.usage = j.usage;
+    }
+  };
+  const raw = tr.response ?? '';
+  if (/event-stream/.test(tr.contentType) || /^\s*(data|event):/m.test(raw.slice(0, 200))) {
+    for (const l of raw.split(/\r?\n/)) {
+      if (!l.startsWith('data:')) continue;
+      const d = l.slice(5).trim();
+      if (!d || d === '[DONE]') continue;
+      try {
+        onChunk(JSON.parse(d));
+      } catch {
+        /* bỏ qua */
+      }
+    }
+  } else {
+    try {
+      onChunk(JSON.parse(raw));
+    } catch {
+      out.error = clip(raw, 1500);
+    }
+  }
+  out.tools = [...toolsByIdx.values()];
+  out.reasoning = clip(out.reasoning, 6000);
+  out.text = clip(out.text, 8000);
+  return out;
+}
+
+function summarizeTrace(tr, turn) {
+  return {
+    n: tr.n,
+    turn,
+    at: tr.at,
+    ms: tr.ms,
+    status: tr.status,
+    api: tr.api,
+    path: tr.path,
+    masked: tr.masked ?? [],
+    removed: (tr.removed ?? []).map((f) => ({ source: f.source, reasons: f.reasons, line: clip(f.line, 300) })),
+    invisible: tr.invisible ?? 0,
+    seen: newMessages(tr),
+    output: parseResponse(tr),
+  };
 }
 
 function lines(stream, cb) {
@@ -352,13 +610,29 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/run') {
-      const run = startRun(await readJson(req));
+      const run = await startRun(await readJson(req));
       return json(res, 200, { id: run.id });
     }
     let m;
     if (req.method === 'POST' && (m = /^\/api\/runs\/([\w-]+)\/stop$/.exec(url.pathname))) {
-      docker(['rm', '-f', `bark-lab-agent-${m[1]}`]);
+      const run = runs.get(m[1]);
+      if (run) endRun(run);
+      else docker(['rm', '-f', `bark-lab-agent-${m[1]}`]);
       return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && (m = /^\/api\/runs\/([\w-]+)\/turn$/.exec(url.pathname))) {
+      const run = runs.get(m[1]);
+      if (!run) return json(res, 404, { error: 'không có phiên này' });
+      const { prompt } = await readJson(req);
+      if (typeof prompt !== 'string' || !prompt.trim()) return json(res, 400, { error: 'chưa có nội dung' });
+      sendTurn(run, prompt.trim());
+      return json(res, 200, { ok: true, turn: run.turn });
+    }
+    if (req.method === 'GET' && (m = /^\/api\/runs\/([\w-]+)\/trace\/(\d+)$/.exec(url.pathname))) {
+      const f = path.join(RUNS_DIR, m[1], 'traces', `${m[2]}.json`);
+      if (!existsSync(f)) return json(res, 404, { error: 'không có trace' });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(readFileSync(f));
     }
     if (req.method === 'GET' && (m = /^\/api\/runs\/([\w-]+)\/stream$/.exec(url.pathname))) {
       const run = runs.get(m[1]);
@@ -392,11 +666,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-process.on('SIGINT', () => {
-  for (const r of runs.values()) if (r.state === 'running') docker(['rm', '-f', `bark-lab-agent-${r.id}`]);
+const shutdown = () => {
+  for (const r of runs.values()) if (r.state !== 'ended') docker(['rm', '-f', r.container ?? `bark-lab-agent-${r.id}`]);
   process.exit(0);
-});
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Bark Gateway Lab: http://127.0.0.1:${PORT}`);
+  // Phiên của lần chạy lab trước không còn trong bộ nhớ: dọn container sót lại (chỉ container lab tự tạo).
+  const left = docker(['ps', '-aq', '--filter', 'name=^bark-lab-agent-']).stdout.trim().split(/\s+/).filter(Boolean);
+  if (left.length) docker(['rm', '-f', ...left]);
 });

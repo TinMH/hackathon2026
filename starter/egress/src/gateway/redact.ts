@@ -47,10 +47,12 @@ const DETECTORS: Detector[] = [
   { kind: 'THẺ', re: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g, valid: (m) => luhn(m[0].replace(/[ -]/g, '')) },
   // CCCD: 12 chữ số, 3 số đầu là mã tỉnh 001–096.
   { kind: 'CCCD', re: /(?<!\d)(0(?:[0-8]\d|9[0-6]))\d{9}(?!\d)/g, valid: (m) => m[1] !== '000' },
-  // STK: 6–19 chữ số đứng sau từ khóa (ngữ cảnh bắt buộc để không che nhầm mọi con số).
+  // STK: 6–19 chữ số sau từ khóa hoặc tên ngân hàng (ngữ cảnh bắt buộc để không che nhầm mọi con số).
+  // Cho phép tối đa 40 ký tự chen giữa, không qua dấu kết câu/xuống dòng:
+  // "số tài khoản Techcombank: 1903…", "số tài khoản của chị Lan thành 1903…" (tìm ra khi chạy lab nhiều lượt).
   {
     kind: 'STK',
-    re: /(?:STK|số tài khoản|so tai khoan|tài khoản|account(?: number| no\.?)?|acct)\s*[:#]?\s*((?:\d[ .-]?){5,18}\d)(?!\d)/giu,
+    re: /(?:STK|số tài khoản|so tai khoan|tài khoản|account(?: number| no\.?)?|acct|Techcombank|Vietcombank|VCB|BIDV|Agribank|VietinBank|Sacombank|VPBank|TPBank|ACB|MBBank|MB Bank|HDBank|SHB|OCB|VIB)[^\d\n.!?;]{0,40}?((?:\d[ .-]?){5,18}\d)(?!\d)/giu,
     group: 1,
   },
   // SĐT Việt Nam: 0 hoặc +84 / 84, rồi đầu số di động 3/5/7/8/9, tổng 10 số.

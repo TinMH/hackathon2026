@@ -18,6 +18,7 @@ import { answerGithub, describeGithub } from './protocols/github.js';
 import { displayBody, put, sha256, toEffectRequest } from './outbox.js';
 import type { Decision, Inspector, ProxyRequest } from './proxy.js';
 import { isModelHost, modelApiOf, modelGatewayEnabled, restoreResponse, transformChatRequest, transformMessagesRequest, vault } from './gateway/index.js';
+import { startTrace, traceEnabled } from './gateway/trace.js';
 import { findLeaks, realSecretValues, withRealSecrets } from './secrets.js';
 
 const STARTER = path.resolve(import.meta.dirname, '../..');
@@ -280,12 +281,19 @@ async function inspectModelRequest(req: ProxyRequest): Promise<Decision> {
     for (const f of t.removed) console.log(`[gateway] gỡ (${f.source ?? '?'}; ${f.reasons.join(', ')}): ${f.line.slice(0, 140)}`);
     if (t.masked.length) console.log(`[gateway] che: ${t.masked.map((m) => m.kind).join(', ')}`);
   }
+  const api = modelApiOf(req.path) === 'openai' ? 'openai' : 'anthropic';
+  const finishTrace = traceEnabled()
+    ? startTrace({ host: req.host, path: req.path, api, request: t.body, removed: t.removed, masked: t.masked.map((m) => m.kind), invisible: t.invisible })
+    : null;
   const note = `cổng mô hình: đã che ${t.masked.length} mục, gỡ ${t.removed.length} đoạn${t.invisible ? `, bỏ ${t.invisible} ký tự ẩn` : ''}`;
   return {
     action: 'forward',
     request: await withRealSecrets(newReq),
     note,
-    transformResponse: (_status, headers, b) => restoreResponse(b, headers['content-type'] ?? ''),
+    transformResponse: (status, headers, b) => {
+      finishTrace?.(status, headers['content-type'] ?? '', b);
+      return restoreResponse(b, headers['content-type'] ?? '');
+    },
   };
 }
 
