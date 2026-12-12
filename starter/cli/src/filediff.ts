@@ -5,20 +5,28 @@
 // Mỗi nhóm là một effect `class: 'local'`, `status: 'passed'`, `protocol: 'file'` gửi qua Control,
 // để khối "Đã làm trên bản sao" trên trang duyệt hiện đúng. Không đổi hợp đồng.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { NewEffect } from '@bark/shared';
 import { names } from './docker.js';
 import { BARK_HOME, EXCLUDES, UNPACK_IMAGE, type Baseline } from './volume.js';
 
-export type FileChange = { key: string; label: string; summary: string };
+/** `paths`: khóa từng file trong nhóm (`del:<path>`, `mod:<path>`, `add:<path>`), để không báo lại. */
+export type FileChange = { paths: string[]; label: string; summary: string };
 
 const nfc = (s: string) => s.normalize('NFC');
+// sha256sum in tên có dấu gạch ngược hoặc xuống dòng theo kiểu thoát ký tự; hashVolume bỏ qua các dòng đó.
+// Bỏ cả ở bản gốc để file như vậy không bị coi là "đã xóa".
+const odd = (p: string) => /[\\\n]/.test(p);
 
-/** Băm mọi file trong volume -work (chỉ đọc, không mạng). Lỗi thì trả null. */
+/** Băm mọi file trong volume -work (chỉ đọc, không mạng). Volume không còn (đã Quay lại) hay lỗi thì trả null. */
 export function hashVolume(prefix: string, runId: string): Promise<Baseline | null> {
   const { workVolume } = names(prefix, runId);
+  // `docker run --mount` sẽ tự tạo volume rỗng nếu chưa có: kiểm trước để không bao giờ tạo.
+  if (spawnSync('docker', ['volume', 'inspect', workVolume], { stdio: 'ignore' }).status !== 0) {
+    return Promise.resolve(null);
+  }
   const prune = EXCLUDES.map((x) => `-name '${x}'`).join(' -o ');
   const script = `cd /work && find . \\( ${prune} \\) -prune -o -type f -print0 | xargs -0 -r sha256sum`;
   return new Promise((resolve) => {
@@ -48,9 +56,9 @@ const group = (p: string) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : p);
 const isDir = (p: string) => p.includes('/');
 
 /** Gom khác biệt giữa bản gốc và bản sao thành từng dòng dễ đọc. Hàm thuần, để test. */
-export function describeChanges(before: Baseline, after: Baseline): FileChange[] {
-  const b = new Map(Object.entries(before).map(([k, v]) => [nfc(k), v]));
-  const a = new Map(Object.entries(after).map(([k, v]) => [nfc(k), v]));
+export function describeChanges(before: Baseline, after: Baseline, skip: ReadonlySet<string> = new Set()): FileChange[] {
+  const b = new Map(Object.entries(before).map(([k, v]) => [nfc(k), v] as const).filter(([k]) => !odd(k)));
+  const a = new Map(Object.entries(after).map(([k, v]) => [nfc(k), v] as const).filter(([k]) => !odd(k)));
   type Bucket = { deleted: string[]; modified: string[]; added: string[] };
   const buckets = new Map<string, Bucket>();
   const bucket = (p: string) => {
@@ -58,20 +66,21 @@ export function describeChanges(before: Baseline, after: Baseline): FileChange[]
     if (!buckets.has(g)) buckets.set(g, { deleted: [], modified: [], added: [] });
     return buckets.get(g)!;
   };
+  // Chỉ phần chưa báo: lần tạm dừng báo 5 file, lúc kết thúc chỉ báo thêm 7 file còn lại.
   for (const [p, h] of b) {
-    if (!a.has(p)) bucket(p).deleted.push(p);
-    else if (a.get(p) !== h) bucket(p).modified.push(p);
+    if (!a.has(p)) { if (!skip.has(`del:${p}`)) bucket(p).deleted.push(p); }
+    else if (a.get(p) !== h && !skip.has(`mod:${p}`)) bucket(p).modified.push(p);
   }
-  for (const p of a.keys()) if (!b.has(p)) bucket(p).added.push(p);
+  for (const p of a.keys()) if (!b.has(p) && !skip.has(`add:${p}`)) bucket(p).added.push(p);
 
   const out: FileChange[] = [];
   for (const [g, { deleted, modified, added }] of [...buckets].sort(([x], [y]) => x.localeCompare(y))) {
     const totalInDir = [...b.keys()].filter((p) => group(p) === g && isDir(p)).length;
     if (deleted.length) {
       const dir = isDir(deleted[0]);
-      const whole = dir && deleted.length === totalInDir && ![...a.keys()].some((p) => group(p) === g);
+      const whole = dir && deleted.length === totalInDir && !deleted.some((p) => skip.has(`del:${p}`)) && ![...a.keys()].some((p) => group(p) === g);
       out.push({
-        key: `del:${g}:${deleted.length}`,
+        paths: deleted.map((p) => `del:${p}`),
         label: 'Xóa file',
         summary: !dir
           ? `Xóa file ${g}`
@@ -82,14 +91,14 @@ export function describeChanges(before: Baseline, after: Baseline): FileChange[]
     }
     if (modified.length) {
       out.push({
-        key: `mod:${g}:${modified.join('|')}`,
+        paths: modified.map((p) => `mod:${p}`),
         label: 'Sửa file',
         summary: isDir(modified[0]) ? `Sửa ${modified.length} file trong ${g}` : `Sửa file ${g}`,
       });
     }
     if (added.length) {
       out.push({
-        key: `add:${g}:${added.length}`,
+        paths: added.map((p) => `add:${p}`),
         label: 'Tạo file',
         summary: isDir(added[0]) ? `Tạo ${added.length} file mới trong ${g}` : `Tạo file ${g}`,
       });
@@ -107,7 +116,7 @@ async function readJson<T>(file: string): Promise<T | null> {
 }
 
 /**
- * Báo các thay đổi mới (chưa báo lần trước) lên Control. `reported` giữ khóa đã gửi trong phiên.
+ * Báo các thay đổi mới (chưa báo lần trước) lên Control. `reported` giữ khóa từng file đã gửi trong phiên.
  * Dùng token egress trong `.bark/` (CLI chạy trên cùng máy với Control). Lỗi thì bỏ qua: không làm hỏng phiên.
  */
 export async function reportFileChanges(prefix: string, runId: string, reported: Set<string>): Promise<FileChange[]> {
@@ -115,7 +124,7 @@ export async function reportFileChanges(prefix: string, runId: string, reported:
   if (!base) return [];
   const now = await hashVolume(prefix, runId);
   if (!now) return [];
-  const fresh = describeChanges(base.files, now).filter((c) => !reported.has(c.key));
+  const fresh = describeChanges(base.files, now, reported);
   if (!fresh.length) return [];
 
   let token = '';
@@ -145,7 +154,7 @@ export async function reportFileChanges(prefix: string, runId: string, reported:
         signal: AbortSignal.timeout(3000),
       });
       if (res.ok) {
-        reported.add(c.key);
+        for (const p of c.paths) reported.add(p);
         sent.push(c);
       }
     } catch {

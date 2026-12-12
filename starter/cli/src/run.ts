@@ -195,10 +195,15 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   let lastStatus = 'running';
   // #84: báo những file agent đã sửa, xóa trong bản sao lúc bị tạm dừng và lúc kết thúc.
   const reported = new Set<string>();
-  const reportFiles = async () => {
-    if (!workspace || !created) return;
-    for (const c of await reportFileChanges(prefix, runId, reported)) log(`  Bản sao: ${c.summary}`);
-  };
+  // Nối tiếp: lần báo lúc kết thúc chờ lần báo lúc tạm dừng xong, để không gửi trùng.
+  let reporting: Promise<void> = Promise.resolve();
+  const reportFiles = () =>
+    (reporting = reporting.then(async () => {
+      if (!workspace || !created) return;
+      // Đã Quay lại thì bản sao không còn; Control cũng từ chối effect của phiên rolled_back.
+      if ((await control.getRun(runId))?.status === 'rolled_back') return;
+      for (const c of await reportFileChanges(prefix, runId, reported)) log(`  Bản sao: ${c.summary}`);
+    }).catch(() => {}));
   const watch = created
     ? setInterval(async () => {
         const r = await control.getRun(runId);
