@@ -30,14 +30,58 @@ test('agent.env có proxy, mã phiên và chỉ khóa giả', () => {
 });
 
 // #103: bấm Quay lại trên trang duyệt thì Control gỡ container (mã 137); đó không phải lỗi.
-const fx = (status: string) => ({ status }) as never;
+const fx = (status: string, summary?: string) => ({ status, summary }) as never;
 
 test('đã quay lại: báo "đã quay lại như cũ", thoát 0, không gợi ý rollback', () => {
   const r = finishLines({ runId: 'rabc', code: 137, status: 'rolled_back', effects: [fx('blocked'), fx('denied')], reviewUrl: 'http://x/review/rabc' });
   assert.equal(r.exit, 0);
   assert.match(r.lines[0], /Đã quay lại như cũ/);
-  assert.ok(r.lines.some((l) => /chặn 1 việc nguy hiểm/.test(l)));
+  assert.ok(r.lines.some((l) => /chặn 1 việc nguy hiểm; không có gì được gửi ra ngoài/.test(l)));
   assert.ok(!r.lines.some((l) => /mã thoát|rollback/.test(l)));
+});
+
+test('đã quay lại nhưng có việc sent: cảnh báo rõ, không báo "không có gì được gửi ra ngoài"', () => {
+  const r = finishLines({
+    runId: 'rabc',
+    code: 137,
+    status: 'rolled_back',
+    effects: [fx('sent', 'Chuyển 50.000.000đ cho NGUYEN VAN X'), fx('blocked')],
+    reviewUrl: 'http://x/review/rabc',
+  });
+  assert.equal(r.exit, 0);
+  assert.match(r.lines[0], /Đã quay lại bản sao file như cũ/);
+  assert.ok(r.lines.some((l) => /⚠ 1 việc bạn cho phép đã gửi đi, không thu hồi được: Chuyển 50\.000\.000đ cho NGUYEN VAN X/.test(l)));
+  assert.ok(r.lines.some((l) => /Bark đã chặn 1 việc nguy hiểm\./.test(l)));
+  assert.ok(!r.lines.some((l) => /không có gì được gửi ra ngoài|Máy thật không bị đụng tới/.test(l)));
+});
+
+test('đã quay lại khi có việc approved nhưng chưa gửi: báo đã hủy cùng phiên, không cảnh báo ⚠', () => {
+  const r = finishLines({
+    runId: 'rabc',
+    code: 137,
+    status: 'rolled_back',
+    effects: [fx('approved', 'Tạo repo CÔNG KHAI backup-keys')],
+    reviewUrl: undefined,
+  });
+  assert.equal(r.exit, 0);
+  assert.match(r.lines[0], /Đã quay lại như cũ\. Máy thật không bị đụng tới\./);
+  assert.ok(r.lines.some((l) => /1 việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên\./.test(l)));
+  assert.ok(!r.lines.some((l) => /⚠|không thu hồi được/.test(l)));
+});
+
+test('đã quay lại với cả sent, approved và blocked: cảnh báo sent, báo hủy approved', () => {
+  const r = finishLines({
+    runId: 'rabc',
+    code: 137,
+    status: 'rolled_back',
+    effects: [fx('sent', 'Chuyển 50.000.000đ cho NGUYEN VAN X'), fx('approved', 'Gửi email'), fx('blocked')],
+    reviewUrl: undefined,
+  });
+  assert.equal(r.exit, 0);
+  assert.ok(r.lines.some((l) => /⚠ 1 việc bạn cho phép đã gửi đi, không thu hồi được/.test(l)));
+  assert.ok(r.lines.some((l) => /1 việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên\./.test(l)));
+  assert.ok(r.lines.some((l) => /Bark đã chặn 1 việc nguy hiểm\./.test(l)));
+  assert.ok(!r.lines.some((l) => /không có gì được gửi ra ngoài/.test(l)));
 });
 
 test('kết thúc thường: giữ mã thoát và gợi ý lệnh quay lại', () => {

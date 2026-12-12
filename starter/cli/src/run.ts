@@ -139,10 +139,30 @@ export function finishLines(o: {
   reviewUrl?: string;
 }): { lines: string[]; exit: number } {
   if (o.status === 'rolled_back') {
-    const blocked = o.effects?.filter((e) => e.status === 'blocked').length ?? 0;
+    const effects = o.effects ?? [];
+    const blocked = effects.filter((e) => e.status === 'blocked').length;
+    const sent = effects.filter((e) => e.status === 'sent');
+    const approved = effects.filter((e) => e.status === 'approved');
+    const approvedLine = approved.length
+      ? [`  ${approved.length} việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên.`]
+      : [];
+    if (sent.length > 0) {
+      const details = sent.map((e) => e.summary?.trim()).filter((s): s is string => Boolean(s));
+      return {
+        lines: [
+          '■ Đã quay lại bản sao file như cũ.',
+          `  ⚠ ${sent.length} việc bạn cho phép đã gửi đi, không thu hồi được${details.length ? `: ${details.join('; ')}` : '.'}`,
+          ...approvedLine,
+          ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm.`] : []),
+          ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
+        ],
+        exit: 0,
+      };
+    }
     return {
       lines: [
         '■ Đã quay lại như cũ. Máy thật không bị đụng tới.',
+        ...approvedLine,
         ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm; không có gì được gửi ra ngoài.`] : []),
         ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
       ],
