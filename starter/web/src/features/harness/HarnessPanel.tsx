@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, DownloadCloud, Eye, EyeOff, FileUp, Plus, RotateCcw, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { allProviders, baseUrlOf, getProvider, keyOf, modelsOf } from './catalog';
+import { HARNESSES, allProviders, baseUrlOf, getProvider, keyOf, modelsOf, providersOf } from './catalog';
 import { RISK, classifyMcp, parseMcpJson, parseSkill, scanSkill, type RiskClass } from './compile';
 import { DEFAULT_SOUL } from './defaults';
 import { ModelError, fetchModels, streamModel } from './providers';
@@ -428,7 +428,46 @@ function McpTab({ harness, patch }: TabProps) {
   );
 }
 
-// ===== Model: chọn provider → chọn model → kết nối =====
+// ===== Model: chọn harness → provider → model → kết nối =====
+
+/** Sơ đồ cắm: Bark đứng giữa harness và provider. Phần lớn Bark chạy ở backend nên sơ đồ này để demo nhìn thấy được. */
+function PlugDiagram({ harness, provider, model }: { harness: string; provider: string; model: string }) {
+  const Wire = () => (
+    <span aria-hidden="true" className="relative mx-1 h-px min-w-4 flex-1 border-t-2 border-dashed border-draft-line">
+      <span className="absolute -top-[5px] right-0 size-2 rotate-45 border-t-2 border-r-2 border-draft-line" />
+    </span>
+  );
+  return (
+    <figure className="rounded-2xl border border-draft-line bg-draft-bg/50 p-3" aria-label={`${harness} đi qua cổng Bark tới ${provider}`}>
+      <div className="flex items-center">
+        <div className="min-w-0 shrink rounded-xl border border-draft-line bg-draft-paper px-2.5 py-2 text-center">
+          <div className="font-draft-mono text-[9px] tracking-wide text-draft-subtle uppercase">Harness</div>
+          <div className="truncate text-[13px] font-semibold">{harness}</div>
+        </div>
+        <Wire />
+        <div className="shrink-0 rounded-xl border-2 border-draft-orange bg-draft-orange/[0.08] px-2.5 py-2 text-center shadow-[0_0_0_4px] shadow-draft-orange/10">
+          <div className="flex items-center justify-center gap-1 font-draft-mono text-[9px] tracking-wide text-draft-orange uppercase">
+            <ShieldCheck className="size-3" />
+            cắm vào
+          </div>
+          <div className="text-[13px] font-semibold text-draft-orange">Bark</div>
+        </div>
+        <Wire />
+        <div className="min-w-0 shrink rounded-xl border border-draft-line bg-draft-paper px-2.5 py-2 text-center">
+          <div className="truncate font-draft-mono text-[9px] tracking-wide text-draft-subtle uppercase">{provider}</div>
+          <div className="truncate font-draft-mono text-[12px] font-semibold" title={model}>
+            {model}
+          </div>
+        </div>
+      </div>
+      <figcaption className="mt-2.5 flex flex-wrap justify-center gap-1.5 font-draft-mono text-[10px] text-draft-muted">
+        <span className="rounded-full bg-draft-paper px-2 py-0.5">che dữ liệu nhạy cảm</span>
+        <span className="rounded-full bg-draft-paper px-2 py-0.5">gỡ lệnh chèn</span>
+        <span className="rounded-full bg-draft-paper px-2 py-0.5">giữ hành động chờ duyệt</span>
+      </figcaption>
+    </figure>
+  );
+}
 
 const EFFORTS: { id: Effort; label: string }[] = [
   { id: 'low', label: 'Thấp' },
@@ -453,6 +492,15 @@ function ModelTab({ harness, patch }: TabProps) {
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const set = (v: Partial<Harness['model']>) => patch('model', (prev) => ({ ...prev, ...v }));
+
+  const pickHarness = (id: string) => {
+    const list = providersOf(harness, id);
+    const keep = list.find((p) => p.id === provider.id);
+    const next = keep ?? list[0];
+    const ms = modelsOf(harness, next);
+    set({ harnessId: id, providerId: next.id, model: keep ? m.model : (ms[0] ?? '') });
+    setQuery('');
+  };
 
   const pickProvider = (p: ProviderDef) => {
     const list = modelsOf(harness, p);
@@ -488,7 +536,7 @@ function ModelTab({ harness, patch }: TabProps) {
     setTesting(true);
     let text = '';
     try {
-      const h = { ...harness, model: { ...harness.model, maxTokens: 512, effort: 'low' as const }, api: { ...harness.api, timeoutSec: Math.min(harness.api.timeoutSec, 20) } };
+      const h = { ...harness, model: { ...harness.model, maxTokens: 2048, effort: 'low' as const }, api: { ...harness.api, timeoutSec: Math.min(harness.api.timeoutSec, 20) } };
       const r = await streamModel(h, 'Bạn là bộ kiểm tra kết nối.', [{ role: 'user', content: 'Trả lời đúng một từ: OK' }], (d) => (text += d), new AbortController().signal);
       toast.success(`Kết nối được ${r.model}: "${text.trim().slice(0, 40) || '(trống)'}"`);
     } catch (e) {
@@ -500,12 +548,41 @@ function ModelTab({ harness, patch }: TabProps) {
 
   const q = query.trim().toLowerCase();
   const shown = q ? models.filter((x) => x.toLowerCase().includes(q)) : models;
-  const providers = allProviders(harness);
+  const providers = providersOf(harness);
+
+  const harnessName = HARNESSES.find((x) => x.id === m.harnessId)?.name ?? HARNESSES[0].name;
 
   return (
     <div className="space-y-5">
+      <PlugDiagram harness={harnessName} provider={provider.name} model={provider.kind === 'mo-phong' ? 'offline' : m.model || 'chưa chọn model'} />
+
       <section className="space-y-2">
-        <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">1 · Provider</h3>
+        <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">1 · Harness cắm Bark vào</h3>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Bộ công cụ agent">
+          {HARNESSES.map((x) => {
+            const on = x.id === m.harnessId;
+            return (
+              <button
+                key={x.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => pickHarness(x.id)}
+                className={cn(
+                  'rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors',
+                  on ? 'border-draft-ink bg-draft-ink text-draft-paper' : 'border-draft-line hover:bg-draft-ink/[0.04]',
+                )}
+              >
+                {x.name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-draft-muted">{HARNESSES.find((x) => x.id === m.harnessId)?.note ?? HARNESSES[0].note}</p>
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">2 · Provider</h3>
         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Nhà cung cấp mô hình">
           {providers.map((p) => {
             const on = p.id === provider.id;
@@ -540,7 +617,7 @@ function ModelTab({ harness, patch }: TabProps) {
       {provider.kind !== 'mo-phong' && (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">2 · Model của {provider.name}</h3>
+            <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">3 · Model của {provider.name}</h3>
             <button
               type="button"
               onClick={() => void load()}
@@ -601,17 +678,17 @@ function ModelTab({ harness, patch }: TabProps) {
 
       {provider.kind !== 'mo-phong' && (
         <section className="space-y-3 rounded-2xl border border-draft-line bg-draft-bg/40 p-3">
-          <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">3 · Kết nối</h3>
-          {provider.kind === 'openai' && (
+          <h3 className="font-draft-mono text-[11px] tracking-wide text-draft-muted uppercase">4 · Kết nối</h3>
+          {(provider.kind === 'openai' || provider.kind === 'agent') && (
             <Field
-              label="Base URL"
+              label={provider.kind === 'agent' ? 'Địa chỉ harness trên máy' : 'Base URL'}
               note={
                 harness.api.baseUrls[provider.id] !== undefined && provider.baseUrl ? (
                   <button type="button" className="underline hover:text-draft-ink" onClick={() => patch('api', (a) => ({ ...a, baseUrls: Object.fromEntries(Object.entries(a.baseUrls).filter(([k]) => k !== provider.id)) }))}>
                     Dùng lại mặc định {provider.baseUrl}
                   </button>
                 ) : (
-                  'Gọi POST {Base URL}/chat/completions.'
+                  provider.kind === 'agent' ? 'Bark gửi tin đã che dữ liệu vào phiên của harness (API kiểu OpenCode).' : 'Gọi POST {Base URL}/chat/completions.'
                 )
               }
             >
@@ -623,14 +700,14 @@ function ModelTab({ harness, patch }: TabProps) {
               />
             </Field>
           )}
-          <Field label={provider.keyOptional ? 'Khóa API (không bắt buộc)' : 'Khóa API'} note="Lưu trên trình duyệt này, đi thẳng tới provider, không bao giờ nằm trong prompt.">
+          {provider.kind !== 'agent' && <Field label={provider.keyOptional ? 'Khóa API (không bắt buộc)' : 'Khóa API'} note="Lưu trên trình duyệt này, đi thẳng tới provider, không bao giờ nằm trong prompt.">
             <SecretInput
               value={harness.api.keys[provider.id] ?? ''}
               onChange={(v) => patch('api', (a) => ({ ...a, keys: { ...a.keys, [provider.id]: v } }))}
               placeholder={provider.kind === 'anthropic' ? 'sk-ant-…' : 'sk-…'}
               label={`Khóa API ${provider.name}`}
             />
-          </Field>
+          </Field>}
           <button
             type="button"
             onClick={() => void test()}

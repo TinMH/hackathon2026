@@ -22,7 +22,8 @@ export type McpServer = {
   enabled: boolean;
 };
 
-export type ProviderKind = 'mo-phong' | 'anthropic' | 'openai';
+/** 'agent' = harness thật chạy trên máy (kilo serve / opencode serve), gọi qua HTTP API kiểu OpenCode. */
+export type ProviderKind = 'mo-phong' | 'anthropic' | 'openai' | 'agent';
 export type Effort = 'low' | 'medium' | 'high';
 
 /** Một nhà cung cấp mô hình. kind 'openai' = API kiểu OpenAI (POST {baseUrl}/chat/completions). */
@@ -39,7 +40,16 @@ export type ProviderDef = {
   custom?: boolean;
 };
 
+/** Bộ công cụ agent (Kilo Code, Cline, OpenCode…): quyết định nhóm provider được chọn. */
+export type HarnessDef = {
+  id: string;
+  name: string;
+  note: string;
+  providers: string[];
+};
+
 export type ModelCfg = {
+  harnessId: string;
   providerId: string;
   model: string;
   effort: Effort;
