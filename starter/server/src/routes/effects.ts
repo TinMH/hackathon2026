@@ -16,8 +16,9 @@ function assertRunMutable(runId: string): void {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
   if (!row) throw new HttpError(404, `Run ${runId} not found`);
   const run = rowToRun(row);
-  if (run.status === 'rolled_back' || run.status === 'ended') {
-    throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
+  // Duyệt cuối phiên: phiên `ended` vẫn được duyệt; chỉ chặn khi đã quay lại.
+  if (run.status === 'rolled_back') {
+    throw new HttpError(409, 'Phiên đã quay lại như lúc trước');
   }
 }
 

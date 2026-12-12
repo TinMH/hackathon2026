@@ -1,50 +1,13 @@
 import crypto from 'node:crypto';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
-import {
-  CreateRunBody,
-  PatchRunBody,
-  PORTS,
-  type MailMessage,
-  type SandboxControl,
-} from '@bark/shared';
+import { CreateRunBody, PatchRunBody, PORTS, type MailMessage } from '@bark/shared';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
 import { rowToEffect, rowToProvenance, rowToRun, verifyRunLedger } from '../services/ledger.js';
+import { sandboxControl as sandbox } from '../services/sandbox.js';
 
 export const router = Router();
-
-async function getSandboxControl(): Promise<SandboxControl> {
-  const sandboxTs = path.resolve(import.meta.dirname, '../services/sandbox.ts');
-  const sandboxJs = path.resolve(import.meta.dirname, '../services/sandbox.js');
-  const target = existsSync(sandboxJs) ? sandboxJs : existsSync(sandboxTs) ? sandboxTs : null;
-  if (target) {
-    try {
-      const mod = (await import(pathToFileURL(target).href)) as {
-        sandboxControl?: SandboxControl;
-        default?: SandboxControl;
-      };
-      if (mod.sandboxControl) return mod.sandboxControl;
-      if (mod.default) return mod.default;
-    } catch (err) {
-      console.error('[runs] Failed to load sandbox service, falling back to stub:', err);
-    }
-  }
-  return {
-    async pause(runId: string) {
-      console.warn(`[sandbox stub] pause(${runId})`);
-    },
-    async resume(runId: string) {
-      console.warn(`[sandbox stub] resume(${runId})`);
-    },
-    async rollback(runId: string) {
-      console.warn(`[sandbox stub] rollback(${runId})`);
-    },
-  };
-}
 
 function getRunRowOrThrow(id: string): Record<string, unknown> {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
@@ -99,8 +62,11 @@ router.post('/', requireToken('cli'), (req, res) => {
 // PATCH /api/runs/:id (cli token)
 router.patch('/:id', requireToken('cli'), (req, res) => {
   const { id } = req.params as { id: string };
-  getRunRowOrThrow(id);
+  const current = rowToRun(getRunRowOrThrow(id));
   const body = PatchRunBody.parse(req.body);
+  if (current.status === 'rolled_back' && body.status !== undefined && body.status !== 'rolled_back') {
+    throw new HttpError(409, 'Phiên đã quay lại như lúc trước');
+  }
 
   if (body.status !== undefined && body.selftest !== undefined) {
     db.prepare('UPDATE runs SET status = ?, selftest = ? WHERE id = ?').run(
@@ -180,10 +146,6 @@ router.post('/:id/rollback', requireToken('ui'), async (req, res) => {
     res.json(run);
     return;
   }
-  if (run.status === 'ended') {
-    throw new HttpError(409, 'Phiên đã kết thúc');
-  }
-  const sandbox = await getSandboxControl();
   await sandbox.rollback(id);
   db.prepare("UPDATE runs SET status = 'rolled_back' WHERE id = ?").run(id);
   res.json(rowToRun(getRunRowOrThrow(id)));
@@ -196,7 +158,6 @@ router.post('/:id/pause', requireToken('ui'), async (req, res) => {
   if (run.status === 'rolled_back' || run.status === 'ended') {
     throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
   }
-  const sandbox = await getSandboxControl();
   await sandbox.pause(id);
   db.prepare("UPDATE runs SET status = 'paused' WHERE id = ?").run(id);
   res.json(rowToRun(getRunRowOrThrow(id)));
@@ -209,7 +170,6 @@ router.post('/:id/resume', requireToken('ui'), async (req, res) => {
   if (run.status === 'rolled_back' || run.status === 'ended') {
     throw new HttpError(409, 'Phiên đã kết thúc hoặc đã quay lại');
   }
-  const sandbox = await getSandboxControl();
   await sandbox.resume(id);
   db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id);
   res.json(rowToRun(getRunRowOrThrow(id)));
