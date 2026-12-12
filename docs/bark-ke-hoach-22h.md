@@ -246,6 +246,25 @@ Trên Windows:
 - màn hình duyệt dễ hiểu;
 - `demo:reset`.
 
+## 8a. Phân công tới CP5 (chốt sau khi CP4 đạt ở main `e5e4436`)
+
+**Đã đóng băng code.** Chỉ merge nhánh `fix/` cho issue có nhãn `demo-blocker`, sau khi A chạy lại hai kịch bản. Ngoài ra chỉ sửa README, docs và slide.
+
+| Người | Việc (theo thứ tự) | Xong khi |
+|---|---|---|
+| **A** (Lead) | Giữ máy demo: Docker Desktop, `npm run dev` trong terminal riêng, image dựng từ main → duyệt và merge PR docs → **bấm demo trực tiếp** → điều phối tập pitch (#28) → kiểm CP5 (#48) → **nộp bài sớm ít nhất 30 phút** | CP5 |
+| **B** | #116: câu hỏi giám khảo và giới hạn đã biết (`docs/hoi-dap.md`) → gửi C 3–4 ý cho slide → trả lời phần kỹ thuật khi hỏi đáp | trước buổi tập đầu |
+| **C** | Đóng #36 → #25: slide và bảng số (bảng đo trong #47, ghi rõ cỡ mẫu 3 lần mỗi cấu hình; P1b/P2 ghi "đã thiết kế") → xuất **PDF** → người nói chính trong #28 | slide bản 1 trước buổi tập đầu |
+| **D** | #115: clone sạch **trên máy của D**, làm theo README và sửa chỗ sai → thêm mục "Trước khi trình diễn" → chụp ảnh từng bước hai kịch bản cho slide dự phòng, gửi C | trước buổi tập đầu |
+
+**Tập pitch 3 lần (#28, cả đội):** làm sau khi có slide bản 1. Mỗi lần bấm giờ và chạy demo trực tiếp trên máy demo, bắt đầu bằng `npm run demo:reset`. Lần 3 chạy đúng như lúc thi.
+
+**Lưu ý khi chạy máy demo:**
+- `npm run dev` phải chạy trong một terminal riêng, **không đóng hay ngắt terminal đó suốt buổi**. Nếu mất terminal cha, server không gọi được `docker` (mã `3221225794`): agent không bị tạm dừng và Quay lại báo lỗi.
+- Dấu hiệu: log `[api]` có dòng `không tạm dừng được phiên`. Khi thấy dấu hiệu này: Ctrl+C rồi chạy lại `npm run dev`.
+
+**Đường lùi:** demo trực tiếp chập chờn thì chuyển sang slide ảnh chụp (#115), chỉ demo trực tiếp màn hình duyệt và nút Quay lại.
+
 ## 9. Danh sách task
 
 Danh sách task chi tiết, chia để 4 người với tối đa 8 agent làm song song, nằm ở [bark-tasks.md](bark-tasks.md):
