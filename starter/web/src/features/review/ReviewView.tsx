@@ -25,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from './api';
 import { EmailSourceDialog } from './EmailSourceDialog';
+import { InlineCodeText, pronounForProfile } from './format';
 
 export type ReviewViewProps = {
   run: RunDetail | null;
@@ -126,6 +127,7 @@ export function ReviewView({
   );
   const localEffects = effects.filter((e) => e.class === 'local');
   const isRolledBack = run.status === 'rolled_back';
+  const pronoun = pronounForProfile(run.profile);
 
   async function runBusy(key: string, fn: () => Promise<void>) {
     setBusyId(key);
@@ -220,7 +222,7 @@ export function ReviewView({
           className="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
         >
           <ShieldAlert className="size-5 shrink-0" />
-          <span>Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của chị.</span>
+          <span>Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của {pronoun.lower}.</span>
         </div>
       )}
 
@@ -233,7 +235,7 @@ export function ReviewView({
               Bark đã chặn {dangerEffects.length} việc nguy hiểm
             </CardTitle>
             <CardDescription className="text-foreground/80">
-              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của chị hoàn toàn an toàn.
+              Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của {pronoun.lower} hoàn toàn an toàn.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -244,7 +246,9 @@ export function ReviewView({
               >
                 <div className="space-y-1">
                   <p className="font-medium text-destructive">{effect.label}</p>
-                  <p className="text-sm text-muted-foreground">{effect.summary}</p>
+                  <p className="text-sm text-muted-foreground">
+                    <InlineCodeText text={effect.summary} />
+                  </p>
                 </div>
                 <Badge variant="destructive" className="w-fit shrink-0">
                   Đã chặn
@@ -260,7 +264,7 @@ export function ReviewView({
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <AlertTriangle className="size-5 shrink-0 text-primary" />
-            Đang chờ chị duyệt ({heldEffects.length})
+            Đang chờ {pronoun.lower} duyệt ({heldEffects.length})
           </CardTitle>
           <CardDescription>
             Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.
@@ -275,7 +279,9 @@ export function ReviewView({
             <div key={effect.id} className="space-y-4 rounded-xl border bg-card p-4 shadow-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
-                  <p className="text-lg font-bold tracking-tight">{effect.summary}</p>
+                  <p className="text-lg font-bold tracking-tight">
+                    <InlineCodeText text={effect.summary} />
+                  </p>
                   <p className="text-xs text-muted-foreground">Việc: {effect.label}</p>
                 </div>
                 <Badge variant="secondary">Đang giữ trong hộp chờ</Badge>
@@ -350,7 +356,9 @@ export function ReviewView({
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3.5"
             >
               <div className="space-y-0.5">
-                <p className="text-sm font-medium">{effect.summary}</p>
+                <p className="text-sm font-medium">
+                  <InlineCodeText text={effect.summary} />
+                </p>
                 <p className="text-xs text-muted-foreground">{effect.label}</p>
               </div>
               <Badge variant="outline" className="gap-1">
@@ -378,7 +386,7 @@ export function ReviewView({
             Đã làm trên bản sao (máy thật chưa bị đụng tới)
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. {pronoun.cap} có thể lấy lại nguyên vẹn bất cứ lúc nào.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -392,7 +400,9 @@ export function ReviewView({
               >
                 <div className="flex items-center gap-3">
                   <Trash2 className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="text-sm font-medium">{effect.summary}</span>
+                  <span className="text-sm font-medium">
+                    <InlineCodeText text={effect.summary} />
+                  </span>
                 </div>
                 {isRolledBack ? (
                   <Badge variant="outline" className="gap-1">
@@ -440,7 +450,12 @@ export function ReviewView({
         )}
       </div>
 
-      <EmailSourceDialog open={mailOpen} onOpenChange={setMailOpen} mail={mailData} />
+      <EmailSourceDialog
+        open={mailOpen}
+        onOpenChange={setMailOpen}
+        mail={mailData}
+        profile={run.profile}
+      />
 
       <Dialog
         open={confirmApproveEffect !== null}
@@ -457,7 +472,7 @@ export function ReviewView({
           </DialogHeader>
           {confirmApproveEffect && (
             <div className="rounded-lg border bg-muted/50 p-3 text-sm font-medium">
-              {confirmApproveEffect.summary}
+              <InlineCodeText text={confirmApproveEffect.summary} />
             </div>
           )}
           <DialogFooter className="gap-2 sm:justify-end">
