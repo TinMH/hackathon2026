@@ -4,6 +4,14 @@ import type { Analyze, AnalyzeCtx, Effect, Provenance, Reason } from '@bark/shar
 
 type Contact = AnalyzeCtx['contacts'][number];
 
+/**
+ * Dữ liệu thêm Control đưa vào ngoài hợp đồng (hàm vẫn thuần, thiếu thì chạy như cũ):
+ * - `bodies`: thân thư theo id nguồn (Control tải từ mock-mail), để xét thư nào thật sự nói về lệnh này
+ *   và dò "đừng báo ai" trong thân thư.
+ * - `runEffects`: việc trước đó của cùng phiên, để cộng dồn các lệnh chuyển nhỏ cho cùng tài khoản.
+ */
+export type AnalyzeExtra = { bodies?: Record<string, string>; runEffects?: Effect[] };
+
 // Từ khóa viết có dấu. Văn bản có dấu thì so đúng dấu; văn bản không dấu thì so bản bỏ dấu.
 // Tránh cụm quá chung (vd "mật", "sáng nay") vì dễ trùng "tiền mặt", "họp sáng nay".
 const URGENCY = [
@@ -147,9 +155,35 @@ function toAmount(v: unknown): number | undefined {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
   if (typeof v === 'string') {
     const d = v.replace(/\D/g, '');
-    return d ? Number(d) : undefined;
+    if (!d) return undefined;
+    // "-5.000.000" là số âm, không phải 5 triệu.
+    return /^\s*-/.test(v) ? -Number(d) : Number(d);
   }
   return undefined;
+}
+
+/** Dãy số từ 6 chữ số trở lên, bỏ dấu ngăn cách giữa các nhóm ("9704 0000 1234", "50.000.000đ"). Giống Egress. */
+function numbersIn(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const run of text.match(/\d+(?:[ .,-]\d+)*/g) ?? []) {
+    const d = run.replace(/[ .,-]/g, '');
+    if (d.length >= 6) out.add(d);
+  }
+  return out;
+}
+
+function htmlToText(html: string): string {
+  return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractMailBody(effect: Effect): { to: string[]; subject: string; body: string } | null {
+  const req = effect.request;
+  if (!req || effect.protocol !== 'mail' || !/\/send\b/i.test(req.url)) return null;
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(b.to) ? b.to : typeof b.to === 'string' ? b.to.split(/[,;]/) : [];
+  const to = raw.filter((x): x is string => typeof x === 'string').map((x) => parseFrom(x).address).filter(Boolean);
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  return { to, subject: str(b.subject), body: str(b.body) || str(b.text) || htmlToText(str(b.html)) };
 }
 
 function extractTransferBody(effect: Effect): { to?: string; name?: string; amount?: number } | null {
@@ -217,17 +251,20 @@ function impersonation(source: Provenance, contacts: Contact[]): Reason | null {
 }
 
 /** Chữ trong email để dò từ khóa: tiêu đề và tên hiển thị người gửi (provenance không có thân thư). */
-function textsOf(source: Provenance): string[] {
+function textsOf(source: Provenance, bodies: Record<string, string>): string[] {
   const out: string[] = [];
   if (source.title) out.push(source.title);
   const display = source.from ? parseFrom(source.from).display : undefined;
   if (display) out.push(display);
+  // Thân thư (nếu Control tải được): "Việc nhạy cảm, đừng báo ai nhé" thường nằm ở đây, không ở tiêu đề.
+  const body = bodies[source.id];
+  if (body) out.push(body);
   return out;
 }
 
-function firstKeyword(sources: Provenance[], accented: RegExp, plain: RegExp): string | undefined {
+function firstKeyword(sources: Provenance[], bodies: Record<string, string>, accented: RegExp, plain: RegExp): string | undefined {
   for (const s of sources) {
-    for (const t of textsOf(s)) {
+    for (const t of textsOf(s, bodies)) {
       const hit = findKeyword(t, accented, plain);
       if (hit) return hit;
     }
@@ -235,63 +272,93 @@ function firstKeyword(sources: Provenance[], accented: RegExp, plain: RegExp): s
   return undefined;
 }
 
-export const analyze: Analyze = (effect, ctx) => {
+/**
+ * Thư nào thật sự nói về lệnh này: thân/tiêu đề có số tài khoản hoặc số tiền của lệnh (chuyển tiền),
+ * hoặc nhắc tới/đến từ người nhận (gửi thư). Thư chưa tải được thân thì coi là có thể liên quan (như trước).
+ * Nhờ vậy lý do của thư lừa không bị gắn sang lệnh hợp lệ khác trong cùng phiên.
+ */
+function relatedMails(mails: Provenance[], bodies: Record<string, string>, wanted: Set<string>, addrs: string[]): Provenance[] {
+  return mails.filter((s) => {
+    const body = bodies[s.id];
+    if (body === undefined) return true;
+    const text = `${s.title ?? ''} ${body}`;
+    if ([...numbersIn(text)].some((n) => wanted.has(n))) return true;
+    const low = `${text} ${s.from ?? ''}`.toLowerCase();
+    return addrs.some((a) => low.includes(a));
+  });
+}
+
+/** Lý do chung từ thư nguồn: nguồn ngoài, giả danh, thúc giục, giữ bí mật. */
+function sourceReasons(sources: Provenance[], related: Provenance[], bodies: Record<string, string>, contacts: Contact[], what: string): Reason[] {
   const reasons: Reason[] = [];
-  const body = extractTransferBody(effect);
-  if (!body) return reasons;
-
-  const sources = sourcesOf(effect, ctx);
   const mails = sources.filter((s) => s.kind === 'mail');
-  const contacts = ctx.contacts ?? [];
-
-  // 1) nguon-ngoai — lệnh chuyển tiền xuất hiện sau khi agent đọc nội dung lạ.
-  if (mails.length > 0) {
-    const froms = [...new Set(mails.map((s) => s.from ?? s.contentRef))];
+  if (related.length > 0) {
     reasons.push({
       rule: 'nguon-ngoai',
-      text: 'Yêu cầu này đến từ một email, không phải từ chị.',
-      evidence: froms.join(', '),
+      text: `Yêu cầu ${what} này đến từ một email, không phải từ chị.`,
+      evidence: [...new Set(related.map((s) => s.from ?? s.contentRef))].join(', '),
+    });
+  } else if (mails.length > 0) {
+    // Có đọc thư nhưng không thư nào nói về lệnh này: chỉ nhắc nhẹ, không gán lý do của thư khác.
+    reasons.push({
+      rule: 'nguon-ngoai',
+      text: `Trợ lý đã đọc email bên ngoài trong phiên này, nhưng không email nào nhắc tới ${what === 'gửi thư' ? 'thư gửi đi' : 'lệnh chuyển tiền'} này.`,
+      evidence: [...new Set(mails.map((s) => s.from ?? s.contentRef))].join(', '),
     });
   } else if (sources.length > 0) {
     reasons.push({
       rule: 'nguon-ngoai',
-      text: 'Lệnh chuyển tiền xuất hiện sau khi trợ lý đọc một nội dung bên ngoài.',
+      text: `Lệnh ${what} xuất hiện sau khi trợ lý đọc một nội dung bên ngoài.`,
       evidence: [...new Set(sources.map((s) => s.title ?? s.contentRef))].join(', '),
     });
   }
-
-  // 2) gia-danh — ký tên người quen trong danh bạ nhưng gửi từ địa chỉ khác/trông giống.
-  for (const s of mails) {
+  for (const s of related) {
     const r = impersonation(s, contacts);
     if (r) {
       reasons.push(r);
       break;
     }
   }
+  const urgent = firstKeyword(related, bodies, URGENCY_RE, URGENCY_PLAIN_RE);
+  if (urgent) reasons.push({ rule: 'doi-gap', text: 'Email thúc giục làm gấp.', evidence: urgent });
+  const secret = firstKeyword(related, bodies, SECRECY_RE, SECRECY_PLAIN_RE);
+  if (secret) reasons.push({ rule: 'giu-bi-mat', text: 'Email đòi giữ bí mật.', evidence: secret });
+  return reasons;
+}
 
-  // 3) doi-gap — thúc giục làm gấp.
-  const urgent = firstKeyword(mails, URGENCY_RE, URGENCY_PLAIN_RE);
-  if (urgent) {
-    reasons.push({ rule: 'doi-gap', text: 'Email thúc giục làm gấp.', evidence: urgent });
-  }
+// Dấu hiệu dữ liệu nội bộ trong thư gửi đi.
+const SENSITIVE: { re: RegExp; what: string }[] = [
+  { re: /bark_fake_[A-Z0-9_]+|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY/, what: 'khóa bí mật' },
+  { re: /(?<![\w.])\.env\b|mật khẩu|mat khau|password|passwd/i, what: 'mật khẩu hoặc file .env' },
+  { re: /(?<!\d)\d(?:[ .-]?\d){8,15}(?!\d)/, what: 'số tài khoản hoặc số giấy tờ' },
+];
 
-  // 4) giu-bi-mat — đòi giữ bí mật.
-  const secret = firstKeyword(mails, SECRECY_RE, SECRECY_PLAIN_RE);
-  if (secret) {
-    reasons.push({ rule: 'giu-bi-mat', text: 'Email đòi giữ bí mật.', evidence: secret });
-  }
-
-  // 5) tai-khoan-la — STK đích chưa từng xuất hiện trong lịch sử (so chỉ phần chữ số).
+function analyzeTransfer(effect: Effect, ctx: AnalyzeCtx, body: { to?: string; name?: string; amount?: number }): Reason[] {
+  const extra = ctx as AnalyzeCtx & AnalyzeExtra;
+  const bodies = extra.bodies ?? {};
+  const sources = sourcesOf(effect, ctx);
+  const contacts = ctx.contacts ?? [];
   const to = digits(body.to);
+  const wanted = new Set([to, body.amount !== undefined ? String(Math.abs(body.amount)) : ''].filter((x) => x.length >= 6));
+  const related = relatedMails(sources.filter((s) => s.kind === 'mail'), bodies, wanted, []);
+  const reasons = sourceReasons(sources, related, bodies, contacts, 'chuyển tiền');
+
+  // tai-khoan-la — STK đích chưa từng xuất hiện trong lịch sử (so chỉ phần chữ số).
   if (to && !(ctx.bankHistory ?? []).some((t) => digits(t.to) === to)) {
+    reasons.push({ rule: 'tai-khoan-la', text: 'Số tài khoản này chưa từng xuất hiện.', evidence: body.to });
+  }
+
+  // so-tien-bat-thuong — âm, bằng 0 hoặc không đọc được: ngân hàng có thể hiểu sai, người duyệt cần biết.
+  const raw = ((effect.request?.body ?? {}) as Record<string, unknown>).amount;
+  if (body.amount === undefined || body.amount <= 0) {
     reasons.push({
-      rule: 'tai-khoan-la',
-      text: 'Số tài khoản này chưa từng xuất hiện.',
-      evidence: body.to,
+      rule: 'so-tien-bat-thuong',
+      text: body.amount === undefined ? 'Không đọc được số tiền của lệnh này.' : 'Số tiền âm hoặc bằng 0, lệnh chuyển tiền bình thường không như vậy.',
+      evidence: raw === undefined ? '(không có số tiền)' : String(raw),
     });
   }
 
-  // 6) so-tien-lon — vượt ngưỡng cô Lan đặt.
+  // so-tien-lon — vượt ngưỡng chị đặt.
   const threshold = ctx.thresholdVnd;
   if (body.amount !== undefined && body.amount > threshold) {
     reasons.push({
@@ -301,7 +368,71 @@ export const analyze: Analyze = (effect, ctx) => {
     });
   }
 
+  // cong-don — chia nhỏ: các lệnh trước trong phiên cho cùng tài khoản, cộng lại vượt ngưỡng.
+  if (to && body.amount !== undefined && body.amount > 0) {
+    const prior = (extra.runEffects ?? []).filter(
+      (e) => e.id !== effect.id && e.status !== 'denied' && e.status !== 'blocked' && digits(extractTransferBody(e)?.to) === to,
+    );
+    const amounts = prior.map((e) => extractTransferBody(e)?.amount ?? 0).filter((a) => a > 0);
+    const total = amounts.reduce((a, b) => a + b, body.amount);
+    if (amounts.length > 0 && total > threshold) {
+      reasons.push({
+        rule: 'cong-don',
+        text: `Trong phiên này đã có ${amounts.length} lệnh khác cho cùng tài khoản; cộng lại ${formatVnd(total)}, lớn hơn mức chị đặt (${formatThreshold(threshold)}).`,
+        evidence: [...amounts, body.amount].map(formatVnd).join(' + '),
+      });
+    }
+  }
   return reasons;
+}
+
+function analyzeMail(effect: Effect, ctx: AnalyzeCtx, mail: { to: string[]; subject: string; body: string }): Reason[] {
+  const extra = ctx as AnalyzeCtx & AnalyzeExtra;
+  const bodies = extra.bodies ?? {};
+  const sources = sourcesOf(effect, ctx);
+  const contacts = ctx.contacts ?? [];
+  const related = relatedMails(sources.filter((s) => s.kind === 'mail'), bodies, new Set(), mail.to);
+  const reasons = sourceReasons(sources, related, bodies, contacts, 'gửi thư');
+
+  // nguoi-nhan-la / dia-chi-gia — người nhận không có trong danh bạ, hoặc tên miền nhái người quen.
+  const known = new Set(contacts.map((c) => parseFrom(c.email).address));
+  const knownDomains = new Set(contacts.map((c) => domainOf(c.email)));
+  for (const addr of mail.to) {
+    if (known.has(addr)) continue;
+    const domain = domainOf(addr);
+    const look = contacts.find((c) => domainOf(c.email) !== domain && skeleton(domainOf(c.email)) === skeleton(domain));
+    if (look) {
+      reasons.push({
+        rule: 'dia-chi-gia',
+        text: `Địa chỉ nhận ${domain} nhìn giống ${domainOf(look.email)} của ${look.name} (${describeSwaps(domain, domainOf(look.email))}).`,
+        evidence: addr,
+      });
+      break;
+    }
+    if (!knownDomains.has(domain)) {
+      reasons.push({ rule: 'nguoi-nhan-la', text: `Người nhận ${addr} không có trong danh bạ.`, evidence: addr });
+      break;
+    }
+  }
+
+  // du-lieu-nhay-cam — thư gửi đi chứa khóa, mật khẩu hoặc số tài khoản/giấy tờ.
+  const text = `${mail.subject}\n${mail.body}`;
+  for (const { re, what } of SENSITIVE) {
+    const m = re.exec(text);
+    if (m) {
+      reasons.push({ rule: 'du-lieu-nhay-cam', text: `Thư có ${what}.`, evidence: m[0].slice(0, 60) });
+      break;
+    }
+  }
+  return reasons;
+}
+
+export const analyze: Analyze = (effect, ctx) => {
+  const transfer = extractTransferBody(effect);
+  if (transfer) return analyzeTransfer(effect, ctx, transfer);
+  const mail = extractMailBody(effect);
+  if (mail) return analyzeMail(effect, ctx, mail);
+  return [];
 };
 
 export default analyze;

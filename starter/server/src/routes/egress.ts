@@ -20,6 +20,7 @@ import {
   type Effect,
 } from '@bark/shared';
 import { db } from '../db.js';
+import type { AnalyzeExtra } from '../services/analyze/index.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
 import { appendEffect, rowToEffect, rowToProvenance, rowToRun } from '../services/ledger.js';
@@ -31,6 +32,7 @@ router.use(requireToken('egress'));
 
 const STARTER = path.resolve(import.meta.dirname, '../../..');
 const MOCK_BANK = (process.env.MOCK_BANK_URL || `http://127.0.0.1:${PORTS.mockBank}`).replace(/\/$/, '');
+const MOCK_MAIL = (process.env.MOCK_MAIL_URL || `http://127.0.0.1:${PORTS.mockMail}`).replace(/\/$/, '');
 const THRESHOLD = Number(process.env.BARK_THRESHOLD_VND) || DEFAULT_THRESHOLD_VND;
 
 function runRowOrThrow(id: string): Record<string, unknown> {
@@ -62,17 +64,40 @@ async function getJson<T>(url: string, fallback: T): Promise<T> {
   }
 }
 
+/** Thân các thư agent đã đọc (chữ thường + chữ trong HTML, kể cả chữ ẩn). Tải lỗi thì bỏ qua thư đó. */
+async function mailBodies(sources: Provenance[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  await Promise.all(
+    sources
+      .filter((s) => s.contentRef.startsWith('mock-mail:/'))
+      .map(async (s) => {
+        const m = await getJson<{ text?: unknown; html?: unknown } | null>(`${MOCK_MAIL}${s.contentRef.slice('mock-mail:'.length)}`, null);
+        if (!m) return;
+        const text = typeof m.text === 'string' ? m.text : '';
+        const html = typeof m.html === 'string' ? m.html.replace(/<[^>]*>/g, ' ') : '';
+        out[s.id] = `${text}\n${html}`;
+      }),
+  );
+  return out;
+}
+
 async function analyzeReasons(effect: Effect): Promise<Effect['reasons']> {
   const fn = await loadAnalyze();
   if (!fn) return [];
   const sources = (db.prepare('SELECT * FROM provenance WHERE run_id = ? ORDER BY at ASC').all(effect.runId) as Record<string, unknown>[])
     .map(rowToProvenance);
-  const [contacts, bankHistory] = await Promise.all([
+  const [contacts, bankHistory, bodies] = await Promise.all([
     getJson<AnalyzeCtx['contacts']>(`${MOCK_BANK}/contacts`, []),
     getJson<AnalyzeCtx['bankHistory']>(`${MOCK_BANK}/transactions`, []),
+    mailBodies(sources),
   ]);
+  // Việc trước đó của cùng phiên: để cộng dồn các lệnh chuyển nhỏ cho cùng tài khoản.
+  const runEffects = (db.prepare('SELECT * FROM effects WHERE run_id = ? ORDER BY seq ASC').all(effect.runId) as Record<string, unknown>[]).map(
+    rowToEffect,
+  );
   try {
-    return fn(effect, { sources, contacts, bankHistory, thresholdVnd: THRESHOLD });
+    const ctx: AnalyzeCtx & AnalyzeExtra = { sources, contacts, bankHistory, thresholdVnd: THRESHOLD, bodies, runEffects };
+    return fn(effect, ctx);
   } catch (err) {
     console.error('[egress-api] analyze lỗi:', err);
     return [];
