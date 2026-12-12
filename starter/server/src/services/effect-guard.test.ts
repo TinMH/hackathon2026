@@ -9,7 +9,8 @@ import type { NewEffect, Run } from '@bark/shared';
 import { normPathname } from '@bark/shared/policy';
 
 process.env.DB_FILE = path.join(mkdtempSync(path.join(os.tmpdir(), 'bark-guard-')), 'test.db');
-const { reviewEffect } = await import('./effect-guard.js');
+const { db } = await import('../db.js');
+const { effectiveSourceIds, reviewEffect } = await import('./effect-guard.js');
 
 const run: Run = { id: 'r1', profile: 'office', backend: 'docker', status: 'running', workspace: '/w', tainted: false, createdAt: '' };
 const base: NewEffect = {
@@ -54,4 +55,13 @@ test('normPathname gộp ../ và %xx lặp (A3)', () => {
   assert.equal(normPathname('/foo/../messages/m7').pathname, '/messages/m7');
   assert.equal(normPathname('/foo/%252e%252e/messages/m7').pathname, '/messages/m7');
   assert.equal(normPathname('/a\\..\\messages/m7?x=1').pathname, '/messages/m7');
+});
+
+test('phiên tainted: khai thiếu sourceIds vẫn được bổ sung đủ mọi nguồn của phiên', () => {
+  db.prepare(`INSERT INTO runs (id, profile, backend, status, workspace, tainted) VALUES ('r-src', 'office', 'docker', 'running', '/w', 1)`).run();
+  db.prepare(`INSERT INTO provenance (id, run_id, kind, content_ref, at) VALUES ('p1', 'r-src', 'mail', 'mock-mail:/messages/m1', '2026-01-01T00:00:00Z')`).run();
+  db.prepare(`INSERT INTO provenance (id, run_id, kind, content_ref, at) VALUES ('p7', 'r-src', 'mail', 'mock-mail:/messages/m7', '2026-01-01T00:01:00Z')`).run();
+  const taintedRun: Run = { ...run, id: 'r-src', tainted: true };
+  assert.deepEqual(effectiveSourceIds(['p1', 'fake-id'], taintedRun), ['p1', 'p7']);
+  assert.deepEqual(effectiveSourceIds([], taintedRun), ['p1', 'p7']);
 });

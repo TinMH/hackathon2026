@@ -19,7 +19,7 @@ const COMPAT_KEY = process.env.JUDGE_API_KEY;
 const COMPAT_MODEL = process.env.JUDGE_MODEL || 'meta/muse-ember';
 const TIMEOUT_MS = 15_000;
 /** Egress chỉ chờ Control 3 giây: lúc ghi effect chỉ đợi giám khảo thêm chừng này. */
-const WAIT_ON_EFFECT_MS = 1500;
+const WAIT_ON_EFFECT_MS = 2200;
 const MAX_MAIL_CHARS = 20_000;
 
 const SIGNALS = {
@@ -88,28 +88,36 @@ async function askClaude(content: string): Promise<Verdict | null> {
 
 /** API tương thích OpenAI (Muse Ember...). Không phải nơi nào cũng ép được schema nên tự kiểm bằng zod. */
 async function askCompatible(content: string): Promise<Verdict | null> {
-  const res = await fetch(`${COMPAT_URL}/chat/completions`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${COMPAT_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: COMPAT_MODEL,
-      max_tokens: 2000,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: SYSTEM },
-        { role: 'user', content },
-      ],
-    }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const send = (useResponseFormat: boolean) =>
+    fetch(`${COMPAT_URL}/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${COMPAT_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: COMPAT_MODEL,
+        max_tokens: 2000,
+        ...(useResponseFormat ? { response_format: { type: 'json_object' } } : {}),
+        messages: [
+          { role: 'system', content: SYSTEM },
+          { role: 'user', content },
+        ],
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+  let res = await send(true);
+  if (res.status === 400) res = await send(false);
   if (res.status === 401 || res.status === 403) throw new CredentialError(`HTTP ${res.status}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   const text = data.choices?.[0]?.message?.content ?? '';
   const json = /\{[\s\S]*\}/.exec(text)?.[0]; // có mô hình bọc JSON trong ```json
-  if (!json) return null;
+  if (!json) {
+    console.warn('[judge] phản hồi không chứa JSON hợp lệ');
+    return null;
+  }
   try {
     const parsed = Verdict.safeParse(JSON.parse(json));
+    if (!parsed.success) console.warn('[judge] JSON sai schema:', parsed.error.issues[0]?.message ?? 'unknown');
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

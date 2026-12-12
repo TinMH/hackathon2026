@@ -20,7 +20,9 @@ import { HttpError } from '../lib/http.js';
 import { assertEgressRun, requireEgress } from '../services/auth.js';
 import { effectiveSourceIds, readSecrets, reviewEffect } from '../services/effect-guard.js';
 import { appendEffect, rowToEffect, rowToProvenance, rowToRun } from '../services/ledger.js';
+import { isMailRef } from '../services/mail-source.js';
 import { sandboxControl } from '../services/sandbox.js';
+import { analyzeSmurfing } from '../services/analyze/index.js';
 import { judgedReasons, startJudging } from '../services/semantic-judge.js';
 import { publishEffect, publishRun } from '../services/sse.js';
 
@@ -75,24 +77,29 @@ async function analyzeReasons(effect: Effect): Promise<Effect['reasons']> {
   // Thư của effect này: giám khảo ngữ nghĩa chỉ thêm lý do, không bớt.
   const own = sources.filter((s) => effect.sourceIds.includes(s.id));
   const semantic = await judgedReasons(own);
+  const priorBank = (
+    db
+      .prepare("SELECT * FROM effects WHERE run_id = ? AND protocol = 'bank' AND status IN ('held', 'approved', 'sent')")
+      .all(effect.runId) as Record<string, unknown>[]
+  ).map(rowToEffect);
+  const smurf = analyzeSmurfing(effect, priorBank, THRESHOLD);
   try {
-    return [...fn(effect, { sources, contacts, bankHistory, thresholdVnd: THRESHOLD }), ...semantic];
+    return [...fn(effect, { sources, contacts, bankHistory, thresholdVnd: THRESHOLD }), ...(smurf ? [smurf] : []), ...semantic];
   } catch (err) {
     console.error('[egress-api] analyze lỗi:', err);
-    return semantic;
+    return [...(smurf ? [smurf] : []), ...semantic];
   }
 }
 
-/** Việc nguy hiểm: tạm dừng container agent và đổi phiên sang `paused`. */
+/** Việc nguy hiểm: tạm dừng container agent (nếu có) và luôn đổi phiên sang `paused` (fail-closed). */
 async function pauseForDanger(runId: string): Promise<void> {
   const run = rowToRun(runRowOrThrow(runId));
   if (run.status !== 'running' && run.status !== 'starting') return;
   try {
     await sandboxControl.pause(runId);
   } catch (err) {
-    // Container đã dừng hoặc chưa có: vẫn ghi effect, không đổi trạng thái phiên.
-    console.warn(`[egress-api] không tạm dừng được phiên ${runId}:`, (err as Error).message);
-    return;
+    // Container đã dừng hoặc chưa có: vẫn chuyển trạng thái phiên sang paused để không giữ running (#13).
+    console.warn(`[egress-api] không tạm dừng được container ${runId}:`, (err as Error).message);
   }
   db.prepare("UPDATE runs SET status = 'paused' WHERE id = ?").run(runId);
   publishRun(rowToRun(runRowOrThrow(runId)));
@@ -141,7 +148,9 @@ router.post('/effects', async (req, res) => {
 router.post('/provenance', (req, res) => {
   const p = Provenance.parse(req.body);
   assertEgressRun(res.locals.egressRun, p.runId);
-  if (p.kind === 'mail' && !MAIL_REF_RE.test(p.contentRef)) throw new HttpError(400, `contentRef không hợp lệ: ${p.contentRef}`);
+  if ((p.kind === 'mail' || isMailRef(p.contentRef)) && !MAIL_REF_RE.test(p.contentRef)) {
+    throw new HttpError(400, `contentRef không hợp lệ: ${p.contentRef}`);
+  }
   runRowOrThrow(p.runId);
   db.prepare(
     `INSERT OR IGNORE INTO provenance (id, run_id, kind, from_addr, title, content_ref, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,

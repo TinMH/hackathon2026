@@ -92,11 +92,12 @@ export function reviewEffect(input: NewEffect, run: Run): Review {
   return { cls, status, label: upgraded ? verdict.label || input.label : input.label, reasons };
 }
 
-/** Nguồn của effect: chỉ id có thật trong phiên; phiên đã nhiễm mà không khai nguồn nào thì lấy mọi nguồn của phiên. */
+/** Nguồn của effect: chỉ id có thật trong phiên; phiên đã nhiễm thì luôn kèm mọi nguồn của phiên để tránh giấu nguồn. */
 export function effectiveSourceIds(declared: string[], run: Run): string[] {
   const ids = (db.prepare('SELECT id FROM provenance WHERE run_id = ? ORDER BY at ASC').all(run.id) as { id: string }[]).map(
     (r) => r.id,
   );
   const known = declared.filter((id) => ids.includes(id));
-  return known.length || !run.tainted ? known : ids;
+  if (!run.tainted) return known;
+  return [...known, ...ids.filter((id) => !known.includes(id))];
 }

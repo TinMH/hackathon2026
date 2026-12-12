@@ -38,6 +38,12 @@ router.patch('/:id', requireToken('cli'), (req, res) => {
   if (current.status === 'rolled_back' && body.status !== undefined && body.status !== 'rolled_back') {
     throw new HttpError(409, 'Phiên đã quay lại như lúc trước');
   }
+  if (current.status === 'paused' && body.status !== undefined && body.status !== 'paused' && body.status !== 'ended' && body.status !== 'rolled_back') {
+    throw new HttpError(409, 'Phiên đang tạm dừng, cần người dùng mở lại trên màn hình duyệt');
+  }
+  if (current.status === 'ended' && body.status !== undefined && body.status !== 'ended' && body.status !== 'rolled_back') {
+    throw new HttpError(409, 'Phiên đã kết thúc');
+  }
 
   if (body.status !== undefined && body.selftest !== undefined) {
     db.prepare('UPDATE runs SET status = ?, selftest = ? WHERE id = ?').run(

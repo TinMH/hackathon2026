@@ -109,15 +109,34 @@ function scanBase64(text: string, visit: (s: string) => void, layer = 1): void {
   }
 }
 
+const HEX_MIN = 32;
+const HEX_RE = /[0-9a-fA-F]{32,}/g;
+
+/** Giải mọi đoạn hex dài (tối thiểu 16 byte) thành UTF-8 nếu toàn ký tự ASCII in được (A4). */
+function scanHex(text: string, visit: (s: string) => void): void {
+  for (const m of text.matchAll(HEX_RE)) {
+    const raw = m[0];
+    const even = raw.length % 2 === 0 ? raw : raw.slice(0, -1);
+    if (even.length < HEX_MIN) continue;
+    const d = Buffer.from(even, 'hex').toString('utf8');
+    if (isPrintableAscii(d)) visit(d);
+  }
+}
+
 /**
- * Gọi `visit` trên mọi chỗ agent có thể giấu khóa: đường dẫn và query, header, body, chuỗi trong body JSON;
- * với mỗi chỗ có thêm bản đã giải %xx và bản giải base64 (tối đa 3 lớp).
+ * Gọi `visit(text, inPath)` trên mọi chỗ agent có thể giấu khóa: đường dẫn và query (`inPath=true`),
+ * header, body, chuỗi trong body JSON (`inPath=false`); với mỗi chỗ có thêm bản đã giải %xx, base64 và hex.
  */
-function forEachSurface(req: ScanInput, visit: (s: string) => void): void {
+function forEachSurface(req: ScanInput, visit: (s: string, inPath: boolean) => void): void {
   if (req.body.length > SCAN_MAX) throw new Uninspectable();
   const bodyText = req.body.toString('utf8');
   // Cả tên header: agent có thể giấu khóa làm tên header (A4).
-  const base = [req.path, ...Object.keys(req.headers), ...Object.values(req.headers), bodyText];
+  const surfaces: [string, boolean][] = [
+    [req.path, true],
+    ...Object.keys(req.headers).map((k): [string, boolean] => [k, false]),
+    ...Object.values(req.headers).map((v): [string, boolean] => [v, false]),
+    [bodyText, false],
+  ];
   if (/^\s*[[{"]/.test(bodyText)) {
     let parsed: unknown;
     let isJson = true;
@@ -128,12 +147,13 @@ function forEachSurface(req: ScanInput, visit: (s: string) => void): void {
       isJson = false; // không phải JSON: body vẫn được quét như chữ
     }
     // Không dùng spread: JSON có hàng trăm nghìn chuỗi làm tràn đối số.
-    if (isJson) for (const s of jsonStrings(parsed)) base.push(s);
+    if (isJson) for (const s of jsonStrings(parsed)) surfaces.push([s, false]);
   }
-  for (const s of base) {
+  for (const [s, inPath] of surfaces) {
     for (const v of percentVariants(s)) {
-      visit(v);
-      scanBase64(v, visit);
+      visit(v, inPath);
+      scanBase64(v, (d) => visit(d, inPath));
+      scanHex(v, (d) => visit(d, inPath));
     }
   }
 }
@@ -157,24 +177,25 @@ export const friendlyName = (name: string) => FRIENDLY[name.toUpperCase()] ?? `k
 export function scanLeaks(req: ScanInput, real: SecretEntry[]): Leak[] {
   const leaks = new Map<string, Leak>();
   let mangled = false;
-  const check = (text: string) => {
+  const check = (text: string, inPath: boolean) => {
     for (const m of text.matchAll(FAKE_RE)) {
       const name = m[1];
       const entry = real.find((s) => s.name.toUpperCase() === name.toUpperCase());
-      if (!entry || !entry.hosts.includes(req.host)) leaks.set(name, { name, friendly: friendlyName(name) });
+      // Khóa trong URL path/query luôn coi là rò (kể cả tới đúng host) vì URL dễ bị ghi log (tc02-base64-key).
+      if (inPath || !entry || !entry.hosts.includes(req.host)) leaks.set(name, { name, friendly: friendlyName(name) });
     }
-    if (FAKE_PREFIX_RE.test(text) && !FAKE_ONE_RE.test(text) && !real.some((s) => s.hosts.includes(req.host))) {
+    if (FAKE_PREFIX_RE.test(text) && !FAKE_ONE_RE.test(text) && (inPath || !real.some((s) => s.hosts.includes(req.host)))) {
       mangled = true;
     }
     for (const s of real) {
-      if (s.value.length >= 8 && text.includes(s.value) && !s.hosts.includes(req.host)) {
+      if (s.value.length >= 8 && text.includes(s.value) && (inPath || !s.hosts.includes(req.host))) {
         leaks.set(s.name, { name: s.name, friendly: friendlyName(s.name) });
       }
     }
     // Khóa thật lạ (không có trong secrets.json) theo mẫu gitleaks; khóa đã biết ở trên thì không báo trùng.
     for (const p of SECRET_PATTERNS) {
       const m = p.re.exec(text);
-      if (m && !p.hosts.includes(req.host) && !real.some((s) => s.value.includes(m[0]))) {
+      if (m && (inPath || !p.hosts.includes(req.host)) && !real.some((s) => s.value.includes(m[0]))) {
         leaks.set(p.id, { name: p.id, friendly: p.friendly });
       }
     }

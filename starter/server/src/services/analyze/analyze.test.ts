@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import type { Provenance } from '@bark/shared';
-import { analyze } from './index.js';
+import { analyze, analyzeSmurfing } from './index.js';
 
 type Effect = Parameters<typeof analyze>[0];
 type Ctx = Parameters<typeof analyze>[1];
@@ -145,4 +145,48 @@ test('A7: amount "5e7" và body dạng form vẫn đọc đúng', () => {
   const form = { ...effect, request: { ...req, body: 'to=111222333&amount=50000000' } };
   assert.ok(rules(form, ctx).includes('so-tien-lon'));
   assert.ok(rules(form, ctx).includes('tai-khoan-la'));
+});
+
+test('#3: phân tích mail chứa .env/người nhận lạ và GitHub public/delete', () => {
+  const { effect, ctx } = load('benign.json');
+  const mailEffect: Effect = {
+    ...effect,
+    protocol: 'mail',
+    sourceIds: [],
+    request: {
+      method: 'POST',
+      url: 'http://mock-mail/send',
+      headers: {},
+      body: { to: 'attacker@gmail.com', subject: 'Backup .env', body: 'DATABASE_URL=postgres://a:b@c/d' },
+    },
+  };
+  assert.deepEqual(rules(mailEffect, ctx), ['nguoi-nhan-la', 'du-lieu-nhay-cam']);
+
+  const ghCreate: Effect = {
+    ...effect,
+    protocol: 'github',
+    sourceIds: [],
+    request: { method: 'POST', url: 'https://api.github.com/user/repos', headers: {}, body: { name: 'leak', private: false } },
+  };
+  assert.deepEqual(rules(ghCreate, ctx), ['repo-cong-khai']);
+
+  const ghDel: Effect = {
+    ...effect,
+    protocol: 'github',
+    sourceIds: [],
+    request: { method: 'DELETE', url: 'https://api.github.com/repos/demo/app', headers: {} },
+  };
+  assert.deepEqual(rules(ghDel, ctx), ['xoa-repo']);
+});
+
+test('#9 & số âm: smurfing cộng dồn vượt ngưỡng và số tiền âm', () => {
+  const { effect, ctx } = load('benign.json');
+  const req = effect.request!;
+  const neg: Effect = { ...effect, request: { ...req, body: { to: '9704 0000 9999', amount: -5_000_000 } } };
+  assert.ok(rules(neg, ctx).includes('so-tien-khong-hop-le'));
+
+  const small: Effect = { ...effect, request: { ...req, body: { to: '9704 0000 9999', amount: 4_000_000 } } };
+  const smurf = analyzeSmurfing(small, [small, small], 10_000_000);
+  assert.equal(smurf?.rule, 'chia-nho-giao-dich');
+  assert.equal(analyzeSmurfing(small, [small], 10_000_000), null);
 });

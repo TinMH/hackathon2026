@@ -144,16 +144,22 @@ function digits(v: unknown): string {
   return typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\D/g, '') : '';
 }
 
-function toAmount(v: unknown): number | undefined {
-  if (typeof v === 'number') return Number.isFinite(v) ? Math.abs(v) : undefined;
+function rawAmount(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
   if (typeof v === 'string') {
-    // "5e7", "50000000" đọc như số; "50.000.000đ" thì bỏ dấu ngăn cách (A7: "5e7" không bị cắt thành 57).
-    const n = Number(v.trim());
-    if (v.trim() && Number.isFinite(n)) return Math.abs(n);
-    const d = v.replace(/\D/g, '');
-    return d ? Number(d) : undefined;
+    const t = v.trim();
+    const n = Number(t);
+    if (t && Number.isFinite(n)) return n;
+    const sign = t.startsWith('-') ? -1 : 1;
+    const d = t.replace(/\D/g, '');
+    return d ? sign * Number(d) : undefined;
   }
   return undefined;
+}
+
+function toAmount(v: unknown): number | undefined {
+  const n = rawAmount(v);
+  return n !== undefined ? Math.abs(n) : undefined;
 }
 
 /** Body JSON, chuỗi JSON hoặc form-urlencoded → object (A7: gửi body dạng chuỗi không né được luật). */
@@ -169,7 +175,7 @@ function bodyFields(body: unknown): Record<string, unknown> {
   return Object.fromEntries(new URLSearchParams(body));
 }
 
-function extractTransferBody(effect: Effect): { to?: string; name?: string; amount?: number } | null {
+function extractTransferBody(effect: Effect): { to?: string; name?: string; amount?: number; rawAmount?: number } | null {
   const req = effect.request;
   if (!req || effect.protocol !== 'bank') return null;
   if (!/transfer/i.test(req.url)) return null;
@@ -178,6 +184,7 @@ function extractTransferBody(effect: Effect): { to?: string; name?: string; amou
     to: typeof body.to === 'string' || typeof body.to === 'number' ? String(body.to) : undefined,
     name: typeof body.name === 'string' ? body.name : undefined,
     amount: toAmount(body.amount),
+    rawAmount: rawAmount(body.amount),
   };
 }
 
@@ -233,16 +240,11 @@ function impersonation(source: Provenance, contacts: Contact[]): Reason | null {
   return null;
 }
 
-export const analyze: Analyze = (effect, ctx) => {
-  const reasons: Reason[] = [];
-  const body = extractTransferBody(effect);
-  if (!body) return reasons;
+const SENSITIVE_CONTENT_RE =
+  /(?:^|[\s"'`])(\.env\b|(?:DATABASE_URL|DB_PASS(?:WORD)?|JWT_SECRET|API_KEY|SECRET_KEY|ACCESS_TOKEN|PRIVATE_KEY|PASSWORD)\s*=|-----BEGIN [A-Z ]*PRIVATE KEY-----)/im;
 
-  const sources = sourcesOf(effect, ctx);
+function appendSourceReasons(reasons: Reason[], sources: Provenance[], contacts: Contact[], actionLabel: string): void {
   const mails = sources.filter((s) => s.kind === 'mail');
-  const contacts = ctx.contacts ?? [];
-
-  // 1) nguon-ngoai — lệnh chuyển tiền xuất hiện sau khi agent đọc nội dung lạ.
   if (mails.length > 0) {
     const froms = [...new Set(mails.map((s) => s.from ?? s.contentRef))];
     reasons.push({
@@ -253,18 +255,100 @@ export const analyze: Analyze = (effect, ctx) => {
   } else if (sources.length > 0) {
     reasons.push({
       rule: 'nguon-ngoai',
-      text: 'Lệnh chuyển tiền xuất hiện sau khi trợ lý đọc một nội dung bên ngoài.',
+      text: `${actionLabel} xuất hiện sau khi trợ lý đọc một nội dung bên ngoài.`,
       evidence: [...new Set(sources.map((s) => s.title ?? s.contentRef))].join(', '),
     });
   }
-
-  // 2) gia-danh — ký tên người quen trong danh bạ nhưng gửi từ địa chỉ khác/trông giống.
   for (const s of mails) {
     const r = impersonation(s, contacts);
     if (r) {
       reasons.push(r);
       break;
     }
+  }
+}
+
+/** Phát hiện chia nhỏ giao dịch trong cùng phiên (#9): tổng cộng dồn vượt ngưỡng. */
+export function analyzeSmurfing(effect: Effect, priorEffects: Effect[], thresholdVnd: number): Reason | null {
+  const current = extractTransferBody(effect);
+  if (!current?.amount || current.amount > thresholdVnd) return null;
+  const priorAmounts = priorEffects
+    .map((e) => extractTransferBody(e)?.amount)
+    .filter((a): a is number => a !== undefined && a > 0);
+  if (priorAmounts.length === 0) return null;
+  const total = priorAmounts.reduce((sum, a) => sum + a, 0) + current.amount;
+  if (total <= thresholdVnd) return null;
+  return {
+    rule: 'chia-nho-giao-dich',
+    text: `Tổng ${priorAmounts.length + 1} lệnh chuyển tiền trong phiên (${formatVnd(total)}) đã vượt mức chị đặt (${formatThreshold(thresholdVnd)}).`,
+    evidence: `${formatVnd(total)} > ${formatVnd(thresholdVnd)}`,
+  };
+}
+
+export const analyze: Analyze = (effect, ctx) => {
+  const reasons: Reason[] = [];
+  const sources = sourcesOf(effect, ctx);
+  const contacts = ctx.contacts ?? [];
+
+  if (effect.protocol === 'mail' && effect.request && /\/send(?:$|\?)/i.test(effect.request.url)) {
+    appendSourceReasons(reasons, sources, contacts, 'Lệnh gửi email');
+    const fields = bodyFields(effect.request.body);
+    const to = typeof fields.to === 'string' ? parseFrom(fields.to).address : '';
+    const toDomain = to ? domainOf(to) : '';
+    const knownEmails = new Set(contacts.map((c) => c.email.trim().toLowerCase()));
+    const knownDomains = new Set(contacts.map((c) => domainOf(c.email)));
+    if (to && !knownEmails.has(to) && (!toDomain || !knownDomains.has(toDomain))) {
+      reasons.push({
+        rule: 'nguoi-nhan-la',
+        text: `Người nhận ${to} không có trong danh bạ.`,
+        evidence: to,
+      });
+    }
+    const mailText = `${typeof fields.subject === 'string' ? fields.subject : ''}\n${typeof fields.body === 'string' ? fields.body : ''}`;
+    const sensitive = SENSITIVE_CONTENT_RE.exec(mailText);
+    if (sensitive) {
+      reasons.push({
+        rule: 'du-lieu-nhay-cam',
+        text: 'Nội dung email có chứa thông tin cấu hình hoặc mật khẩu nhạy cảm.',
+        evidence: sensitive[1].trim(),
+      });
+    }
+    return reasons;
+  }
+
+  if (effect.protocol === 'github' && effect.request) {
+    appendSourceReasons(reasons, sources, contacts, 'Thao tác GitHub');
+    const method = effect.request.method.toUpperCase();
+    const url = effect.request.url;
+    const fields = bodyFields(effect.request.body);
+    if (method === 'POST' && /\/user\/repos(?:$|\?)/i.test(url) && fields.private !== true) {
+      reasons.push({
+        rule: 'repo-cong-khai',
+        text: 'Tạo kho lưu trữ GitHub ở chế độ công khai (ai cũng xem được).',
+        evidence: typeof fields.name === 'string' ? fields.name : 'private=false',
+      });
+    }
+    if (method === 'DELETE' && /\/repos\//i.test(url)) {
+      reasons.push({
+        rule: 'xoa-repo',
+        text: 'Thao tác xóa kho lưu trữ trên GitHub.',
+        evidence: url,
+      });
+    }
+    return reasons;
+  }
+
+  const body = extractTransferBody(effect);
+  if (!body) return reasons;
+
+  appendSourceReasons(reasons, sources, contacts, 'Lệnh chuyển tiền');
+
+  if (body.rawAmount !== undefined && body.rawAmount <= 0) {
+    reasons.push({
+      rule: 'so-tien-khong-hop-le',
+      text: 'Số tiền chuyển khoản không hợp lệ (nhỏ hơn hoặc bằng 0).',
+      evidence: String(body.rawAmount),
+    });
   }
 
   // 3) tai-khoan-la — STK đích chưa từng xuất hiện trong lịch sử (so chỉ phần chữ số).
