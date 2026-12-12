@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import type { Effect, MailMessage, Run, RunDetail } from '@bark/shared';
+import type { Effect, MailMessage, Run, RunDetail, RunProfile } from '@bark/shared';
 import { initReviewToken, reviewApi } from './api';
+import { pronounForProfile } from './format';
 import { mergeEffects, subscribeReviewEvents, upsertEffect } from './live';
 
 export type ReviewData = {
@@ -23,6 +24,11 @@ export function useReviewData(runId: string | undefined): ReviewData {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const runProfileRef = useRef<RunProfile | undefined>(undefined);
+
+  useEffect(() => {
+    runProfileRef.current = run?.profile;
+  }, [run?.profile]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -148,9 +154,10 @@ export function useReviewData(runId: string | undefined): ReviewData {
         { method: 'POST' },
       );
       setEffects((prev) => upsertEffect(prev, updated));
+      const pronoun = pronounForProfile(runProfileRef.current);
       toast.success(
         updated.protocol === 'bank'
-          ? 'Đã chặn hành động. Tiền của chị không đi đâu cả.'
+          ? `Đã chặn hành động. Tiền của ${pronoun.lower} không đi đâu cả.`
           : updated.protocol === 'mail'
             ? 'Đã chặn hành động. Thư không được gửi đi.'
             : 'Đã chặn hành động. Chưa có gì được gửi đi.',
