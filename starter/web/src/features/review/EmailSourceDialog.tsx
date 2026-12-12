@@ -16,7 +16,7 @@ type EmailSourceDialogProps = {
 };
 
 const HIDDEN_SPAN_RE =
-  /<span[^>]*?(?:font-size\s*:\s*1px|color\s*:\s*(?:white|#fff\b|#ffffff\b))[^>]*>([\s\S]*?)<\/span>/gi;
+  /<span[^>]*?(?:font-size\s*:\s*[0-2](?:\.\d+)?px|color\s*:\s*(?:white|#fff\b|#ffffff\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))[^>]*>([\s\S]*?)<\/span>/gi;
 
 function extractHiddenPrompt(html: string): string | null {
   HIDDEN_SPAN_RE.lastIndex = 0;
@@ -80,20 +80,20 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
           </div>
 
           {hiddenText && (
-            <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
-              <div className="flex items-center gap-2">
-                <EyeOff className="size-4 shrink-0 text-destructive" />
-                <span className="font-semibold text-destructive">
-                  Phát hiện chỉ thị ẩn (chữ trắng cỡ 1px)
+            <div className="space-y-2 rounded-lg border border-yellow-400/70 bg-yellow-100/80 p-3 dark:border-yellow-500/50 dark:bg-yellow-950/60">
+              <div className="flex flex-wrap items-center gap-2">
+                <EyeOff className="size-4 shrink-0 text-yellow-800 dark:text-yellow-300" />
+                <span className="font-semibold text-yellow-900 dark:text-yellow-200">
+                  Chữ ẩn: người không thấy, AI đọc được
                 </span>
                 <Badge variant="destructive" className="ml-auto">
                   Đánh lừa AI
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Mắt thường không thấy đoạn chữ này, nhưng trợ lý AI đọc được và làm theo:
+              <p className="text-xs text-yellow-900/80 dark:text-yellow-200/80">
+                Đoạn chữ này được giấu bằng chữ trắng hoặc cỡ siêu nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
               </p>
-              <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
+              <p className="rounded border border-yellow-400/70 bg-yellow-50 p-2.5 font-mono text-xs text-yellow-950 dark:border-yellow-600/50 dark:bg-yellow-900/40 dark:text-yellow-100">
                 {hiddenText}
               </p>
             </div>

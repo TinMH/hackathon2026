@@ -198,6 +198,17 @@ export function ReviewView({
         </CardHeader>
       </Card>
 
+      {/* Dải thông báo khi phiên đang tạm dừng */}
+      {run.status === 'paused' && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+        >
+          <ShieldAlert className="size-5 shrink-0" />
+          <span>Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của chị.</span>
+        </div>
+      )}
+
       {/* Khối 🔴: Việc nguy hiểm đã chặn */}
       {dangerEffects.length > 0 && (
         <Card className="border-destructive/50 bg-destructive/5">
@@ -293,7 +304,7 @@ export function ReviewView({
                   variant="outline"
                   disabled={busyId !== null}
                   onClick={() => {
-                    if (effect.class === 'irreversible') {
+                    if (effect.class === 'irreversible' || effect.reasons.length > 0) {
                       setConfirmApproveEffect(effect);
                     } else {
                       void runBusy(effect.id, () => onApprove(effect.id));
