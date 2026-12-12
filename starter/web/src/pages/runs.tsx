@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { initReviewToken, reviewApi } from '@/features/review/api';
+import { useApi } from '@/lib/api';
 
 const PROFILE_LABELS: Record<Run['profile'], string> = {
   office: 'Văn phòng',
@@ -39,6 +40,14 @@ export default function RunsPage() {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const { data: health, loading: checking, error: healthError, reload: checkHealth } = useApi<{ ok: boolean; time: string }>('/health');
+  const search = query.trim().toLocaleLowerCase('vi');
+  const visibleRuns = (runs ?? []).filter((run) =>
+    (filter === 'all' || run.status === filter) &&
+    `${run.id} ${run.workspace} ${PROFILE_LABELS[run.profile]}`.toLocaleLowerCase('vi').includes(search),
+  );
 
   const load = useCallback(() => {
     const token = initReviewToken();
@@ -77,6 +86,25 @@ export default function RunsPage() {
         </Button>
       </header>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold">Control API</span>
+          <Badge variant={healthError ? 'destructive' : 'outline'} role="status">
+            {checking ? 'Đang kiểm tra…' : healthError || !health?.ok ? 'Không kết nối được' : 'Đang hoạt động'}
+          </Badge>
+          {!checking && !healthError && health?.ok && (
+            <span className="text-xs text-muted-foreground">Kiểm tra lúc {formatCreatedAt(health.time)}</span>
+          )}
+        </div>
+        <Button variant="outline" disabled={checking} onClick={() => void checkHealth()}>Kiểm tra kết nối</Button>
+      </div>
+
+      <details className="rounded-xl border bg-card px-4 py-3 text-sm">
+        <summary className="cursor-pointer font-medium">Khởi chạy một phiên</summary>
+        <p className="mt-2 text-muted-foreground">Để chạy ca cô Lan, bật Docker Desktop và chạy lệnh từ thư mục <code>starter</code>. Dán nguyên link duyệt CLI in ra vào trình duyệt.</p>
+        <code className="mt-2 block break-all rounded-md bg-muted px-3 py-2">npm run scenario -- co-lan</code>
+      </details>
+
       {loading && !runs ? (
         <div className="space-y-3" aria-label="Đang tải danh sách phiên">
           {[0, 1, 2, 3].map((i) => (
@@ -109,7 +137,19 @@ export default function RunsPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {runs.map((run) => (
+          <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
+            <label className="grid gap-1.5 text-sm font-medium">Tìm phiên
+              <input type="search" className="min-h-11 rounded-lg border border-input bg-card px-3 font-normal" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mã phiên hoặc thư mục" />
+            </label>
+            <label className="grid gap-1.5 text-sm font-medium">Trạng thái
+              <select className="min-h-11 rounded-lg border border-input bg-card px-3 font-normal" value={filter} onChange={(event) => setFilter(event.target.value)}>
+                <option value="all">Tất cả trạng thái</option>
+                {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+          {visibleRuns.length === 0 && <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Không có phiên nào khớp bộ lọc.</p>}
+          {visibleRuns.map((run) => (
             <Link
               key={run.id}
               to={`/review/${encodeURIComponent(run.id)}`}

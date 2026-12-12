@@ -36,6 +36,8 @@ export type ReviewViewProps = {
   onApprove: (effectId: string) => Promise<void>;
   onDeny: (effectId: string) => Promise<void>;
   onRollback: () => Promise<void>;
+  onPause: () => Promise<void>;
+  onResume: () => Promise<void>;
   onApplySafe?: () => Promise<void>;
   onLoadSource: (sourceId: string) => Promise<MailMessage | null>;
 };
@@ -62,6 +64,8 @@ export function ReviewView({
   onApprove,
   onDeny,
   onRollback,
+  onPause,
+  onResume,
   onApplySafe,
   onLoadSource,
 }: ReviewViewProps) {
@@ -69,6 +73,7 @@ export function ReviewView({
   const [mailOpen, setMailOpen] = useState(false);
   const [mailData, setMailData] = useState<MailMessage | null>(null);
   const [confirmRollback, setConfirmRollback] = useState(false);
+  const [confirmResume, setConfirmResume] = useState(false);
   const [confirmApproveEffect, setConfirmApproveEffect] = useState<Effect | null>(null);
 
   if (loading) {
@@ -226,6 +231,19 @@ export function ReviewView({
           <a href="#review-files" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-accent">
             Bản sao <span className="font-mono tabular-nums">{localEffects.length}</span>
           </a>
+          <a href="#review-activity" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-accent">
+            Nhật ký
+          </a>
+          {run.status === 'running' && (
+            <Button variant="outline" className="min-h-11 sm:ml-auto" disabled={busyId !== null} onClick={() => void runBusy('pause', onPause)}>
+              {busyId === 'pause' ? 'Đang tạm dừng…' : 'Tạm dừng phiên'}
+            </Button>
+          )}
+          {run.status === 'paused' && (
+            <Button variant="outline" className="min-h-11 sm:ml-auto" disabled={busyId !== null} onClick={() => setConfirmResume(true)}>
+              {busyId === 'resume' ? 'Đang tiếp tục…' : 'Tiếp tục phiên'}
+            </Button>
+          )}
         </nav>
       </Card>
 
@@ -236,7 +254,7 @@ export function ReviewView({
           className="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
         >
           <ShieldAlert className="size-5 shrink-0" />
-          <span>Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của {pronoun.lower}.</span>
+          <span>Trợ lý đang tạm dừng. Bạn có thể xem yêu cầu trước khi tiếp tục hoặc quay lại phiên.</span>
         </div>
       )}
 
@@ -355,18 +373,19 @@ export function ReviewView({
                     </Button>
                   </>
                 )}
-                {effect.sourceIds.length > 0 && (
+                {effect.sourceIds.map((sourceId, index) => (
                   <Button
+                    key={sourceId}
                     size="sm"
                     variant="ghost"
                     className="min-h-11 gap-1.5"
                     disabled={busyId !== null}
-                    onClick={() => handleOpenSource(effect.sourceIds[0])}
+                    onClick={() => handleOpenSource(sourceId)}
                   >
                     <Mail className="size-4" />
-                    Xem email gốc
+                    {effect.sourceIds.length === 1 ? 'Xem email gốc' : `Xem email nguồn ${index + 1}`}
                   </Button>
-                )}
+                ))}
               </div>
             </div>
           ))}
@@ -450,6 +469,29 @@ export function ReviewView({
         </CardContent>
       </Card>
 
+      <details id="review-activity" className="rounded-xl border bg-card px-4 sm:px-6">
+        <summary className="cursor-pointer py-4 font-semibold">Nhật ký phiên ({effects.length})</summary>
+        {effects.length === 0 ? (
+          <p className="pb-4 text-sm text-muted-foreground">Chưa ghi nhận hành động nào.</p>
+        ) : (
+          <ol className="divide-y border-t">
+            {[...effects].sort((a, b) => b.seq - a.seq).map((effect) => (
+              <li key={effect.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-medium [overflow-wrap:anywhere]"><InlineCodeText text={effect.summary} /></p>
+                  <p className="text-xs text-muted-foreground"><time dateTime={effect.createdAt}>{new Date(effect.createdAt).toLocaleString('vi-VN')}</time> · {effect.label}</p>
+                </div>
+                <Badge variant={effect.status === 'blocked' || effect.delivery?.ok === false ? 'destructive' : 'outline'}>
+                  {effect.delivery?.ok === false ? 'Gửi lỗi' : effect.status === 'held' && isRolledBack ? 'Đã dừng cùng phiên' : {
+                    passed: 'Đã thực hiện', held: 'Chờ duyệt', approved: 'Đã duyệt', sent: 'Đã gửi', denied: 'Đã từ chối', blocked: 'Đã chặn',
+                  }[effect.status]}
+                </Badge>
+              </li>
+            ))}
+          </ol>
+        )}
+      </details>
+
       {/* Thanh hành động cuối trang */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
         <Button
@@ -474,6 +516,22 @@ export function ReviewView({
           </Button>
         )}
       </div>
+
+      <Dialog open={confirmResume} onOpenChange={setConfirmResume}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Tiếp tục phiên?</DialogTitle>
+            <DialogDescription>Trợ lý sẽ tiếp tục làm việc. Những yêu cầu đang chờ vẫn cần được duyệt riêng.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setConfirmResume(false)}>Giữ tạm dừng</Button>
+            <Button disabled={busyId !== null || run.status !== 'paused'} onClick={() => {
+              setConfirmResume(false);
+              void runBusy('resume', onResume);
+            }}>Tiếp tục phiên</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmRollback} onOpenChange={setConfirmRollback}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" showCloseButton={false}>

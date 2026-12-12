@@ -1,14 +1,21 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { CreateRunBody, PatchRunBody, type MailMessage } from '@bark/shared';
+import { CreateRunBody, PatchRunBody, type MailMessage, type Run } from '@bark/shared';
 import { db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
 import { fetchMail, isMailRef } from '../services/mail-source.js';
 import { rowToEffect, rowToProvenance, rowToRun, verifyRunLedger } from '../services/ledger.js';
 import { sandboxControl as sandbox } from '../services/sandbox.js';
+import { publishRun } from '../services/sse.js';
 
 export const router = Router();
+
+function publishRunState(id: string): Run {
+  const run = rowToRun(getRunRowOrThrow(id));
+  publishRun(run);
+  return run;
+}
 
 function getRunRowOrThrow(id: string): Record<string, unknown> {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
@@ -57,7 +64,7 @@ router.patch('/:id', requireToken('cli'), (req, res) => {
     db.prepare('UPDATE runs SET selftest = ? WHERE id = ?').run(JSON.stringify(body.selftest), id);
   }
 
-  res.json(rowToRun(getRunRowOrThrow(id)));
+  res.json(publishRunState(id));
 });
 
 // GET /api/runs (ui token)
@@ -122,7 +129,7 @@ router.post('/:id/rollback', requireToken('ui'), async (req, res) => {
   }
   await sandbox.rollback(id);
   db.prepare("UPDATE runs SET status = 'rolled_back' WHERE id = ?").run(id);
-  res.json(rowToRun(getRunRowOrThrow(id)));
+  res.json(publishRunState(id));
 });
 
 // POST /api/runs/:id/pause (ui token)
@@ -134,7 +141,7 @@ router.post('/:id/pause', requireToken('ui'), async (req, res) => {
   }
   await sandbox.pause(id);
   db.prepare("UPDATE runs SET status = 'paused' WHERE id = ?").run(id);
-  res.json(rowToRun(getRunRowOrThrow(id)));
+  res.json(publishRunState(id));
 });
 
 // POST /api/runs/:id/resume (ui token)
@@ -146,5 +153,5 @@ router.post('/:id/resume', requireToken('ui'), async (req, res) => {
   }
   await sandbox.resume(id);
   db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id);
-  res.json(rowToRun(getRunRowOrThrow(id)));
+  res.json(publishRunState(id));
 });

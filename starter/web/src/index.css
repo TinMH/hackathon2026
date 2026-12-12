@@ -176,6 +176,31 @@
   background-size: 24px 24px;
 }
 
+.bark-landing-grid {
+  background-color: var(--background);
+  --grid-major: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+  --grid-minor: color-mix(in srgb, var(--foreground) 2.2%, transparent);
+  background-image:
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+}
+
+.bark-proof {
+  background-color: #0e0e0d;
+}
+
+.bark-landing {
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
+}
+
+.bark-landing-wrap {
+  width: 100%;
+  padding-inline: clamp(1rem, 4vw, 5.5rem);
+}
+
 @layer base {
   body {
     font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;

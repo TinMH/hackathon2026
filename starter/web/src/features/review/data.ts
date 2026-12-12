@@ -14,6 +14,8 @@ export type ReviewData = {
   onApprove: (effectId: string) => Promise<void>;
   onDeny: (effectId: string) => Promise<void>;
   onRollback: () => Promise<void>;
+  onPause: () => Promise<void>;
+  onResume: () => Promise<void>;
   onLoadSource: (sourceId: string) => Promise<MailMessage | null>;
 };
 
@@ -182,6 +184,17 @@ export function useReviewData(runId: string | undefined): ReviewData {
     toast.success('Đã quay lại như lúc nãy. Thư mục gốc còn nguyên.');
   }, [runId, token]);
 
+  const changeRunState = useCallback(async (action: 'pause' | 'resume') => {
+    if (!runId || !token) throw new Error('Thiếu mã xác thực phiên duyệt.');
+    const updated = await reviewApi<Run>(
+      `/runs/${encodeURIComponent(runId)}/${action}`,
+      token,
+      { method: 'POST' },
+    );
+    setRun((prev) => prev?.id === updated.id ? { ...prev, ...updated } : prev);
+    toast.success(action === 'pause' ? 'Đã tạm dừng phiên.' : 'Đã tiếp tục phiên.');
+  }, [runId, token]);
+
   const onLoadSource = useCallback(
     async (sourceId: string): Promise<MailMessage | null> => {
       if (!runId || !token) throw new Error('Thiếu mã xác thực phiên duyệt.');
@@ -202,6 +215,8 @@ export function useReviewData(runId: string | undefined): ReviewData {
     onApprove,
     onDeny,
     onRollback,
+    onPause: () => changeRunState('pause'),
+    onResume: () => changeRunState('resume'),
     onLoadSource,
   };
 }
