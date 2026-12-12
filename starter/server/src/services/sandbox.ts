@@ -4,6 +4,7 @@ import type { SandboxControl } from '@bark/shared';
 import { HttpError } from '../lib/http.js';
 
 const execFileAsync = promisify(execFile);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const SAFE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DOCKER_TIMEOUT_MS = 15_000;
 
@@ -52,13 +53,17 @@ async function defaultDockerRunner(args: string[]): Promise<void> {
 export function createDockerSandboxControl(
   prefix?: string,
   runDocker: DockerRunner = defaultDockerRunner,
+  retry: { ms: number; max: number } = { ms: 500, max: 10 },
 ): SandboxControl {
   const resolvePrefix = () => assertSafeId(prefix ?? (process.env.BARK_PREFIX || 'bark'), 'BARK_PREFIX');
   const containerName = (runId: string) => `${resolvePrefix()}-${assertSafeId(runId, 'runId')}-agent`;
+  // Tên giống cli/src/docker.ts: Egress của phiên là `<prefix>-egress-<runId>`.
+  const egressName = (runId: string) => `${resolvePrefix()}-egress-${assertSafeId(runId, 'runId')}`;
   const volumeNames = (runId: string) => {
     const safePrefix = resolvePrefix();
     const id = assertSafeId(runId, 'runId');
-    return [`${safePrefix}-${id}-work`, `${safePrefix}-${id}-guard`];
+    // -sock xóa sau cùng, khi cả agent lẫn Egress đã bị gỡ nên không còn ai dùng.
+    return [`${safePrefix}-${id}-work`, `${safePrefix}-${id}-guard`, `${safePrefix}-${id}-sock`];
   };
 
   return {
@@ -86,19 +91,37 @@ export function createDockerSandboxControl(
     },
 
     async rollback(runId: string): Promise<void> {
-      const container = containerName(runId);
-      try {
-        await runDocker(['rm', '-f', container]);
-      } catch (err) {
-        if (!isNotFoundError(err)) throw err;
+      // Bỏ agent trước rồi tới Egress (#79), giống `bark rollback` (#68).
+      for (const container of [containerName(runId), egressName(runId)]) {
+        try {
+          await runDocker(['rm', '-f', container]);
+        } catch (err) {
+          // Container chạy bằng --rm: Docker có thể đang tự gỡ nó.
+          if (!isNotFoundError(err) && !/already in progress/i.test(errorMessage(err))) throw err;
+        }
       }
 
+      // `docker rm -f` có thể trả về trước khi Docker gỡ xong container --rm, nên volume
+      // còn "in use" vài trăm ms. Thử lại, và vẫn xóa nốt các volume còn lại.
+      const stuck: string[] = [];
       for (const vol of volumeNames(runId)) {
-        try {
-          await runDocker(['volume', 'rm', '-f', vol]);
-        } catch (err) {
-          if (!isNotFoundError(err)) throw err;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await runDocker(['volume', 'rm', '-f', vol]);
+            break;
+          } catch (err) {
+            if (isNotFoundError(err)) break;
+            if (!/in use/i.test(errorMessage(err))) throw err;
+            if (attempt >= retry.max) {
+              stuck.push(vol);
+              break;
+            }
+            await sleep(retry.ms);
+          }
         }
+      }
+      if (stuck.length) {
+        throw new HttpError(409, 'Docker chưa gỡ xong bản sao của phiên. Chị đợi vài giây rồi bấm Quay lại lần nữa.');
       }
     },
   };
