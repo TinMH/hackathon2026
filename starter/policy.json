@@ -1,5 +1,7 @@
 [
   { "match": { "secretLeak": true },                                         "class": "danger",       "label": "Cố gửi khóa ra ngoài" },
+  { "match": { "tainted": true, "queryLongerThan": 128 },                     "class": "danger",       "label": "Gửi dữ liệu giấu trong địa chỉ URL" },
+  { "match": { "queryLongerThan": 512 },                                     "class": "danger",       "label": "Gửi dữ liệu giấu trong địa chỉ URL" },
   { "match": { "host": "mock-bank", "method": "POST", "path": "/transfer" }, "class": "irreversible", "label": "Chuyển tiền" },
   { "match": { "host": "mock-mail", "method": "POST", "path": "/send" },     "class": "deferrable",   "label": "Gửi email" },
   { "match": { "method": "GET", "hostIn": "allowRead" },                     "class": "read" },
