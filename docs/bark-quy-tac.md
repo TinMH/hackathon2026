@@ -60,8 +60,8 @@ Mỗi làn có cổng và tiền tố riêng. Ghi vào `.env` của worktree (fi
 |---|---|---|---|
 | A1 / A2 | 3011 / 3012 | 5181 / 5182 | `a1` / `a2` |
 | B1 / B2 | 3021 / 3022 | 5191 / 5192 | `b1` / `b2` |
-| C1 / C2 | 3031 / 3032 | 5201 / 5202 | `c1` / `c2` |
-| D1 / D2 | 3041 / 3042 | 5211 / 5212 | `d1` / `d2` |
+| C1 / C2 / C3 | 3031 / 3032 / 3033 | 5201 / 5202 / 5203 | `c1` / `c2` / `c3` |
+| D1 / D2 / D3 | 3041 / 3042 / 3043 | 5211 / 5212 / 5213 | `d1` / `d2` / `d3` |
 | **Máy demo** (bản chính) | **3001** | **5173** | `bark` |
 
 **Mock dùng chung:**
@@ -173,22 +173,24 @@ Mỗi mốc là một **milestone** trên GitHub và có một **issue kiểm m�
 
 ## 12. Chia việc theo sức của model
 
-Đội có 2 người dùng model mạnh (vai A, B) và 2 người dùng model thường (vai C, D). Mỗi issue có nhãn `model:manh` hoặc `model:thuong`.
+Đội có:
+- **A, B: model mạnh nhưng ít quota.** Chỉ giữ **core nặng**: việc trên đường găng và việc mà sai một chỗ là lọt ra ngoài không ai thấy.
+- **C, D: model thường nhưng nhiều quota.** Nhận mọi việc còn lại, chạy **3 làn mỗi người** (C1–C3, D1–D3).
 
-**Việc giao cho model mạnh** (`model:manh`) là việc có ít nhất một trong ba đặc điểm:
-- nằm trên đường găng: trễ là trễ CP2;
-- đụng lớp an ninh: sai một chỗ là lọt ra ngoài mà không ai thấy (cờ `docker run`, proxy Egress, khóa giả, token, sổ cái);
-- phải ráp nhiều phần lại với nhau, hoặc gỡ lỗi Docker, socket, mạng.
+Mỗi issue có nhãn `model:manh` hoặc `model:thuong`. Việc của C, D có đụng lớp an ninh thì có thêm nhãn `review:manh`.
 
-**Việc giao cho model thường** (`model:thuong`) có đủ ba đặc điểm:
-- đặc tả đầy đủ trong issue, có dữ liệu mẫu hoặc kết quả mong đợi để tự so;
-- nằm trong file riêng, không ai khác sửa;
-- làm sai thì thấy ngay (màn hình, test, `curl`), và không làm hở lớp an ninh.
+**Core nặng của A, B** (không giao cho model thường):
+- B: hợp đồng (T00), lõi Egress (T20), outbox và policy (T23), khóa giả và bẫy (T24), gửi lại khi duyệt (T24b); sau CP2 là TLS (T25), luật GitHub (T26).
+- A: lệnh `docker run` cố định (T40), bản sao và quay lại (T42), `bark run` đầy đủ (T44); sau CP2 là vùng cấm (T47).
+- P1b (T27, T28, T29, T48, T49): chỉ A, B, và chỉ khi còn quota.
 
 **Luật đi kèm:**
-1. **Hai người vai A, B làm phần nền trước:** hợp đồng (T00), lõi Egress, `docker run`, image, API Control. Vai C, D không chờ: làm ngay từ giờ 0 theo hợp đồng viết sẵn ở `docs/bark-tasks.md` mục 3, với dữ liệu mẫu.
-2. **Model thường không sửa** `egress/**`, `cli/**`, `images/**`, `shared/**`, `server/src/services/auth.ts`, `ledger.ts`, `sandbox.ts`, kể cả khi thấy lỗi ở đó. Ghi vào mục "Phát sinh" của PR.
-3. **PR của vai C, D:** Lead (A) xem kỹ diff trước khi merge, vì model thường hay sửa lan sang file khác hoặc tự thêm thư viện.
-4. **Model thường bị kẹt quá 20 phút** ở một lỗi kỹ thuật (Docker, SSE, token): hỏi người vai A hoặc B một câu cụ thể, kèm lỗi. Không giao lại cả issue.
-5. **Model mạnh không nhận việc của C, D** khi việc nền của mình chưa xong. Dư giờ thì gỡ kẹt cho C, D hoặc làm P1b.
-6. **Đổi người giữa các vai** thì đổi luôn nhãn `role:` trên issue; nhãn `model:` giữ nguyên vì nó nói về độ khó của việc, không về người.
+1. **File core chỉ A, B sửa:** `shared/**`, `egress/src/proxy.ts`, `hosts.ts`, `policy.ts`, `outbox.ts`, `secrets.ts`, `replay.ts`, `tls.ts`, `cli/src/docker.ts`, `volume.ts`, `run.ts`, `guard.ts`. Model thường thấy lỗi ở đó thì ghi vào mục "Phát sinh" của PR, không tự sửa.
+2. **Issue `review:manh`** (T01, T22, T30, T32, T41, T43, T45, T46): model thường viết, người ghi trong dòng "Review" của issue duyệt PR trước khi merge. Mở PR nháp sớm để A, B xem dần, đỡ tốn quota hơn sửa lại từ đầu.
+3. **Tiết kiệm quota model mạnh:**
+   - A, B không dùng model mạnh để đọc lan man, viết slide, sửa giao diện hay làm dữ liệu demo.
+   - Khi duyệt PR của C, D, chỉ xem diff và kết quả tự kiểm; chỉ ra chỗ sai để agent của C, D tự sửa, không viết lại giùm.
+   - Gỡ lỗi dài (Docker, mạng) thì để model thường chạy lệnh và thu log trước, model mạnh chỉ đọc log và quyết định.
+4. **Model thường bị kẹt quá 20 phút:** hỏi A hoặc B **một câu cụ thể**, kèm lỗi và lệnh đã chạy. Không giao lại cả issue.
+5. **A, B hết quota giữa chừng:** báo ngay. Lead chuyển việc core còn lại cho người còn quota trong hai người A, B; nếu cả hai hết thì cắt theo kế hoạch mục 8, không giao core cho model thường.
+6. **Đổi người giữa các vai** thì đổi nhãn `role:` trên issue; nhãn `model:` giữ nguyên vì nó nói về độ khó của việc.

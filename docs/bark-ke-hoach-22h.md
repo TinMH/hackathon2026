@@ -76,54 +76,38 @@ Kế hoạch làm Bark trong Hackathon 2026 (Nhánh 1, AI Defense).
 
 ## 4. Ai làm gì
 
-Đội có **2 người dùng model mạnh (A, B)** và **2 người dùng model thường (C, D)**.
-- A, B làm **phần nền trước**: hợp đồng, Egress, `docker run`, image, API Control. Đây là phần khó, đụng lớp an ninh, và nằm trên đường găng.
-- C, D làm phần **đặc tả đủ, file tách riêng, sai thì thấy ngay**: màn hình duyệt, mock, dữ liệu demo, luật lừa đảo, agent kịch bản, slide, video. C, D **không chờ** A, B: bắt đầu từ giờ 0 theo hợp đồng viết sẵn ở bark-tasks.md mục 3.
-- Luật chia việc theo model: [bark-quy-tac.md](bark-quy-tac.md) mục 12. Làn chạy chi tiết: bark-tasks.md mục 2.2. Số issue: [bark-issues.md](bark-issues.md).
+- **A, B dùng model mạnh nhưng ít quota:** chỉ làm **core nặng**, tức việc trên đường găng và việc mà sai một chỗ là lọt ra ngoài không ai thấy. Thời gian còn lại dùng để duyệt PR nhãn `review:manh` của C, D.
+- **C, D dùng model thường nhưng nhiều quota:** nhận mọi việc còn lại, mỗi người chạy **3 làn agent**. Bắt đầu từ giờ 0 theo hợp đồng viết sẵn ở bark-tasks.md mục 3, không chờ A, B.
+- Luật chia việc theo model: [bark-quy-tac.md](bark-quy-tac.md) mục 12. Làn chi tiết: bark-tasks.md mục 2.2. Số issue và **chỗ bắt đầu**: [bark-issues.md](bark-issues.md).
 
 Trong ngoặc là mã task và số giờ sau trừ hao.
 
-### A: Lead + Sandbox (model mạnh)
+### A: Lead + core sandbox (model mạnh)
 
-- **Giờ 0–1:** phép thử số 0 trên máy demo (T01, 1 giờ).
-- **P0:**
-  1. Lệnh `docker run` cố định + khung CLI `bark` (T40, 3 giờ)
-  2. Image `agent-office` + `entry.sh` + tự kiểm 7 phép (T41, T43, 4 giờ)
-  3. Chép bản sao vào volume + quay lại (T42, 3 giờ)
-  4. Image và container Egress (T22, 1,5 giờ), điều khiển sandbox từ Control (T45, 1,5 giờ)
-  5. `bark run` đầy đủ (T44, 2 giờ)
-  6. Review và merge PR theo lô (khoảng 1 giờ)
-- **P1a:** image `agent-dev` + `docker pause` + vùng cấm chỉ đọc (T46, T47, 5 giờ).
+- **P0:** lệnh `docker run` cố định + khung CLI (T40, 3 giờ); bản sao trong volume + quay lại (T42, 3 giờ); `bark run` đầy đủ (T44, 2 giờ).
+- **Duyệt:** PR của T01, T41, T43, T45, T46; merge mọi PR theo lô.
+- **P1a:** tạm dừng khi 🔴 + vùng cấm chỉ đọc (T47, 3 giờ).
 - **Khi demo:** điều khiển máy.
 
-### B: Egress + API Control (model mạnh, đường găng)
+### B: Hợp đồng + core Egress (model mạnh, đường găng)
 
-- **P0:**
-  1. Hợp đồng API và khung repo (T00, 1 giờ)
-  2. Lõi Egress, outbox, khóa giả: làn 1, đường găng (T20, T23, T24, 8,5 giờ)
-  3. API Control có token, sổ cái, API cho Egress + SSE: làn 2 (T30, T32, 6 giờ)
-  4. Gửi lại request đã giữ khi được duyệt: làn 2 (T24b, 2 giờ)
+- **P0:** hợp đồng (T00, 1 giờ); lõi Egress, outbox, khóa giả (T20, T23, T24, 8,5 giờ); gửi lại request đã giữ khi được duyệt (T24b, 2 giờ, từ giờ 7).
+- **Duyệt:** PR của T22, T30, T32.
 - **P1a:** giải mã TLS cho GitHub + tạo repo vào outbox (T25, T26, 4,5 giờ).
 - **Khi demo:** ngồi cạnh, trả lời câu hỏi kỹ thuật.
 
-### C: Màn hình duyệt + slide, video (model thường)
+### C: API Control, màn hình duyệt, slide, video (model thường, 3 làn)
 
-- **P0:**
-  1. Màn hình duyệt với dữ liệu mẫu, rồi nối API thật + SSE (T31, T33, 6 giờ)
-  2. Khung slide và lời thoại từ giờ 1, số liệu điền sau (T51, 2,5 giờ)
-  3. Video dự phòng bản 1 ngay sau CP2, bản cuối sau CP4 (T50, T53, 2,5 giờ)
-- **P1a:** thử với người dùng, viết lại lời (T34, 3 giờ).
+- **Làn 1:** API Control có token và sổ cái (T30, 3 giờ); API cho Egress + SSE (T32, 3 giờ); điều khiển sandbox từ Control (T45, 1,5 giờ).
+- **Làn 2:** màn hình duyệt với dữ liệu mẫu, rồi nối API thật (T31, T33, 6 giờ); sau CP2 thử với người dùng (T34).
+- **Làn 3:** khung slide và lời thoại từ giờ 1 (T51); video bản 1 ngay sau CP2 (T50); video bản cuối (T53).
 - **Khi demo:** nói, giữ nhịp, bấm slide.
 
-### D: Mock, dữ liệu demo, luật lừa đảo, kịch bản (model thường)
+### D: Image, tự kiểm, mock, dữ liệu, luật lừa đảo, kịch bản (model thường, 3 làn)
 
-- **P0:**
-  1. Ngân hàng giả, hộp thư giả, máy kẻ gian; chạy bản mock chung cho cả máy (T10, T11, 3 giờ)
-  2. Luật dấu hiệu lừa đảo + lời giải thích (T12, 3 giờ)
-  3. Agent kịch bản cô Lan (T21, 1,5 giờ)
-  4. Dữ liệu trông thật + `npm run demo:reset` (T13, 2 giờ)
-  5. README + kiểm cài trên máy khác (T52, 1,5 giờ)
-- **P1a:** GitHub giả (T16, làm sớm khi xong P0), kịch bản s1ngularity, bảng đo (T15, T17, 5 giờ).
+- **Làn 1:** phép thử số 0 trên máy demo (T01, giờ 0–1, báo A); image `agent-office` + `entry.sh` (T41); tự kiểm 7 phép (T43); image và container Egress (T22); sau CP2 image `agent-dev` (T46).
+- **Làn 2:** ngân hàng giả, hộp thư giả, máy kẻ gian; chạy bản mock chung cho cả máy (T10, T11); dữ liệu trông thật + `demo:reset` (T13); GitHub giả (T16).
+- **Làn 3:** luật dấu hiệu lừa đảo (T12); agent kịch bản cô Lan (T21); README (T52); sau CP2 kịch bản s1ngularity, bảng đo (T15, T17).
 - **Khi demo:** mở sẵn video dự phòng đúng mốc.
 
 ## 5. Quỹ giờ và trừ hao
@@ -139,14 +123,16 @@ Trong ngoặc là mã task và số giờ sau trừ hao.
 | Giờ 1–10 (P0) | 9 giờ | Ăn 0,5 · chờ merge, họp nhanh, ráp phần 1,5 | **khoảng 7 giờ** |
 | Giờ 10–15 (P1) | 5 giờ | Video 1 (C) · ăn 0,5 · ngủ 1,5 | **khoảng 3 giờ** |
 
-**So với việc phải làm** (mỗi người 2 làn agent chạy song song, nên quỹ code của một người gần gấp đôi quỹ giờ của chính họ; giờ của người đi vào giao việc, xem kết quả và gỡ kẹt):
+**So với việc phải làm:**
 
-| Người | Model | P0 sau trừ hao | Làn dài nhất | P1a sau trừ hao |
-|---|---|---|---|---|
-| A | mạnh | 16 (cộng merge) | 9 giờ (làn 1) | 5 |
-| B | mạnh | 17,5 | 9,5 giờ (làn 1, đường găng) | 4,5 |
-| C | thường | 6 code + 7 slide, video | 6 giờ (làn 1) | 3 |
-| D | thường | 11 | 5 giờ (làn 1) | 5 |
+| Người | Model | Số làn | Code P0 sau trừ hao | Làn dài nhất | P1a |
+|---|---|---|---|---|---|
+| A | mạnh, ít quota | 1 + duyệt, merge | 8 | 8 giờ | 3 |
+| B | mạnh, ít quota | 1 + duyệt (làn 2 từ giờ 7) | 11,5 | 9,5 giờ (đường găng) | 4,5 |
+| C | thường, nhiều quota | 3 | 13,5 + 7 slide, video | 7,5 giờ | 3 |
+| D | thường, nhiều quota | 3 | 17,5 | 6,5 giờ | 7 |
+
+Giờ của người đi vào giao việc cho agent, xem kết quả và gỡ kẹt; quota của A, B dành cho core và duyệt.
 
 **Kết luận:**
 - P0 **vừa khít**, P1a **hơi vượt**, P1b **không kịp**.
@@ -172,19 +158,19 @@ Trong ngoặc là mã task và số giờ sau trừ hao.
 
 ## 6. Lịch theo giờ
 
-| Giờ | Cả đội / mốc | A (mạnh, Lead) | B (mạnh) | C (thường) | D (thường) |
+| Giờ | Cả đội / mốc | A (mạnh, Lead) | B (mạnh) | C (thường, 3 làn) | D (thường, 3 làn) |
 |---|---|---|---|---|---|
-| 0–1 | Đọc kế hoạch và quy tắc, nhận issue | Phép thử số 0; image office | Hợp đồng API (T00); bắt đầu API Control | Màn hình duyệt với dữ liệu mẫu; khung slide | Mock ngân hàng; luật lừa đảo |
-| **1** | ✅ **CP0** | | | | |
-| 1–5 | | `docker run` + CLI; tự kiểm; image Egress | Lõi Egress; API Control có token | Màn hình duyệt; khung slide, lời thoại | Hộp thư, máy kẻ gian, email lừa đảo; luật lừa đảo; agent kịch bản |
+| 0–1 | Đọc quy tắc, mở 8 làn (bark-issues.md "Bắt đầu từ đây") | `docker run` + CLI | Hợp đồng API (T00) | API Control; màn hình duyệt mẫu; khung slide | Phép thử số 0; ngân hàng giả; luật lừa đảo |
+| **1** | ✅ **CP0** | Merge T00, đọc phép thử số 0 | | | |
+| 1–5 | | `docker run` + CLI; bản sao + quay lại | Lõi Egress | API Control; màn hình duyệt; slide | Image office; tự kiểm; hộp thư, máy kẻ gian; luật lừa đảo; agent kịch bản |
 | **5** | ✅ **CP1** | | | | |
-| 5–9 | | Bản sao + quay lại; `bark run`; sandbox service; merge PR | Outbox + policy; khóa giả; API Egress + SSE; gửi lại request | Nối màn hình duyệt với API thật | Dữ liệu trông thật; `demo:reset`; GitHub giả |
+| 5–9 | | `bark run`; duyệt PR; merge | Outbox + policy; khóa giả; gửi lại request | API Egress + SSE; sandbox service; nối màn hình duyệt | Image Egress; dữ liệu trông thật; `demo:reset`; GitHub giả |
 | 9–10 | **Đệm:** ráp các phần, chạy thử cô Lan, sửa lỗi (A lái máy) | | | | |
 | **10** | ✅ **CP2: cô Lan chạy trọn** | | | | |
 | 10–11 | | Điều khiển máy khi quay video | P1a | Quay video bản 1 | README |
-| 11–14 | | `agent-dev`; `docker pause`; vùng cấm | TLS GitHub; repo vào outbox | Thử với người dùng, sửa lời | Kịch bản s1ngularity; bảng đo |
+| 11–14 | | `docker pause`; vùng cấm | TLS GitHub; repo vào outbox | Thử với người dùng, sửa lời | `agent-dev`; kịch bản s1ngularity; bảng đo |
 | **14** | ✅ **CP3: đóng băng tính năng** | | | | |
-| 14–15 | | P1b nếu còn sức | P1b nếu còn sức | Làm đẹp | Điền bảng đo |
+| 14–15 | | P1b nếu còn quota | P1b nếu còn quota | Làm đẹp | Điền bảng đo |
 | 15–16 | **Đệm:** chỉ sửa lỗi | | | | |
 | **16** | ✅ **CP4: đóng băng code** | | | | |
 | 16–19 | Quay video bản cuối, slide, README | | | | |
@@ -242,7 +228,7 @@ Trên Windows:
 | CP0 | Socket dùng chung giữa hai container không chạy | Dùng mạng Docker `--internal` chỉ có Egress, giữ các cờ khác; kiểm DNS bằng cách tra `example.com` |
 | CP0 | Claude Code không chạy với rootfs chỉ đọc | Thêm tmpfs cho thư mục nó cần; cùng lắm bỏ `--read-only` |
 | CP1 | Docker Desktop hỏng hoặc quá chậm | Chuyển sang WSL2 + bubblewrap (kiến trúc 7.1). Không gỡ lỗi Docker quá 1 giờ |
-| CP1 | Một người chậm hơn lịch 1 giờ | Lead chuyển việc giữa hai làn của cùng người trước; nếu B chậm, A nhận "gửi lại request" (T24b). Không chuyển việc an ninh sang C, D |
+| CP1 | Một người chậm hơn lịch 1 giờ | Lead chuyển việc giữa hai làn của cùng người trước; nếu B chậm, A nhận "gửi lại request" (T24b). Không chuyển core sang C, D |
 | CP1 | Chép bản sao quá chậm | Bỏ `node_modules`, `.venv`, `dist`; dùng thư mục demo nhỏ |
 | CP2 | Cô Lan chưa chạy trọn lúc giờ 10 | **Bỏ toàn bộ P1**, cả đội dồn vào P0; video bản 1 lùi tới khi chạy được |
 | CP3 | `agent-dev` hoặc TLS chưa ổn | Demo dev bằng video quay lúc chạy được; slide ghi rõ |
