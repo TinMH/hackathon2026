@@ -10,6 +10,7 @@ export interface ControlClient {
   createRun(body: CreateRunBody): Promise<Run | null>;
   patchRun(id: string, body: PatchRunBody): Promise<Run | null>;
   listEffects(id: string): Promise<Effect[] | null>;
+  getRun(id: string): Promise<Run | null>;
   uiToken: string | null;
 }
 
@@ -51,6 +52,7 @@ export async function controlClient(): Promise<ControlClient> {
     uiToken,
     createRun: (body) => call<Run>('POST', '/api/runs', cliToken, body),
     patchRun: (id, body) => call<Run>('PATCH', `/api/runs/${encodeURIComponent(id)}`, cliToken, body),
+    getRun: (id) => call<Run>('GET', `/api/runs/${encodeURIComponent(id)}`, uiToken),
     listEffects: (id) => call<Effect[]>('GET', `/api/runs/${encodeURIComponent(id)}/effects`, uiToken),
   };
 }

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { FAKE_SECRET_PREFIX, SelfTest, type Effect } from '@bark/shared';
 import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
 import { controlClient } from './control-client.js';
+import { createGuardVolume, existingGuards, newGuardFiles } from './guard.js';
 import { BARK_HOME, createWorkVolume, UNPACK_IMAGE } from './volume.js';
 
 export const FALLBACK_IMAGE = 'alpine:3.20';
@@ -149,10 +150,15 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   if (!created) log(`  Control: không kết nối được ${control.baseUrl} (hoặc chưa có .bark/cli-token) → phiên không được ghi sổ`);
   if (!haveImage) log(`  Image: chưa có ${imageFor({ profile: cmd.profile })} (npm run images) → tạm dùng ${FALLBACK_IMAGE}, không tự kiểm`);
 
-  // 3. Bản sao
+  // 3. Bản sao + vùng cấm chỉ đọc
+  let guards: string[] = [];
+  let existing: string[] = [];
   if (workspace) {
     const r = await createWorkVolume(prefix, runId, workspace);
     log(`  Bản sao: volume ${r.volume}   (${r.files.toLocaleString('vi-VN')} file, ${(r.ms / 1000).toFixed(1).replace('.', ',')} giây)`);
+    existing = await existingGuards(workspace);
+    guards = await createGuardVolume(prefix, runId, workspace, existing);
+    if (guards.length) log(`  Vùng cấm chỉ đọc: ${guards.join(', ')}`);
   } else {
     log(`  Bản sao: không có --workspace → volume ${n.workVolume} trống`);
   }
@@ -174,6 +180,18 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   // 6. Chạy agent
   await control.patchRun(runId, { status: 'running' });
   log('▶ Agent đang chạy trong container (không có card mạng). Bark không hỏi gì giữa chừng.');
+  // Control tạm dừng container khi có việc 🔴 (T32 + T45). Báo cho người đang nhìn terminal.
+  let lastStatus = 'running';
+  const watch = created
+    ? setInterval(async () => {
+        const r = await control.getRun(runId);
+        if (r && r.status !== lastStatus) {
+          lastStatus = r.status;
+          if (r.status === 'paused') log('  🔴 Bark đã tạm dừng trợ lý vì có việc nguy hiểm. Mở trang duyệt để xem.');
+          if (r.status === 'running') log('  ▶ Trợ lý chạy tiếp (đã được cho tiếp tục trên trang duyệt).');
+        }
+      }, 2000)
+    : undefined;
   const code = await runAgent({
     runId,
     profile: cmd.profile,
@@ -181,10 +199,18 @@ export async function runSession(cmd: RunCommand): Promise<number> {
     envFile,
     command: cmd.command,
     prefix,
+    guards,
     tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   });
+  if (watch) clearInterval(watch);
 
   // 7. Tự kiểm + kết thúc
+  if (workspace) {
+    const created = await newGuardFiles(prefix, runId, existing, runDir);
+    if (created.length) {
+      log(`  🔴 Agent đã tạo mới ${created.join(', ')} trong bản sao: chỗ dùng để cài cửa hậu cho agent lần sau. Bark sẽ không áp những file này về máy.`);
+    }
+  }
   const selftest = readSelftest(n.sockVolume, runId);
   if (selftest) {
     const ok = selftest.passed === selftest.total;

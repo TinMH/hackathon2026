@@ -26,7 +26,12 @@ export interface RunOpts {
   prefix: string;
   /** Gắn terminal (-t) khi người dùng đang ở terminal thật. Không ảnh hưởng an ninh. */
   tty?: boolean;
+  /** Vùng cấm (T47): đường dẫn trong /work được mount chỉ đọc từ volume `-guard`. Chỉ nhận đường dẫn trong GUARD_PATHS. */
+  guards?: string[];
 }
+
+/** Những chỗ agent có thể dùng để cài cửa hậu cho người dùng hoặc cho agent lần sau. Danh sách cố định. */
+export const GUARD_PATHS = ['.git/hooks', '.git/config', 'CLAUDE.md', 'AGENTS.md', '.claude', '.mcp.json'] as const;
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const IMAGE_RE = /^[a-z0-9][a-z0-9._\/-]*(?::[A-Za-z0-9._-]{1,128})?$/;
@@ -47,6 +52,7 @@ export function names(prefix: string, runId: string) {
     container: `${base}-agent`,
     workVolume: `${base}-work`,
     sockVolume: `${base}-sock`,
+    guardVolume: `${base}-guard`,
   };
 }
 
@@ -83,6 +89,18 @@ export function buildRunArgs(opts: RunOpts): string[] {
     '--mount', `type=volume,src=${n.workVolume},dst=/work`,
     '--mount', `type=volume,src=${n.sockVolume},dst=/run/bark`,
   ];
+  const guards = opts.guards ?? [];
+  for (const g of guards) {
+    if (!(GUARD_PATHS as readonly string[]).includes(g)) throw new BarkArgError(`Vùng cấm không hợp lệ: "${g}"`);
+  }
+  // Ghim chính /work/.git thành một điểm mount (vẫn ghi được, cùng dữ liệu trong volume -work).
+  // Điểm mount không đổi tên được, nên agent không lách được vùng cấm bằng `mv .git .g2`.
+  if (guards.some((g) => g.startsWith('.git/'))) {
+    args.push('--mount', `type=volume,src=${n.workVolume},dst=/work/.git,volume-subpath=.git`);
+  }
+  for (const g of guards) {
+    args.push('--mount', `type=volume,src=${n.guardVolume},dst=/work/${g},volume-subpath=${g},readonly`);
+  }
   if (opts.envFile !== undefined) args.push('--env-file', opts.envFile);
   args.push(image, ...opts.command);
   return args;
