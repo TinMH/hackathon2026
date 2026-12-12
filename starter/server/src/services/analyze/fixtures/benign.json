@@ -12,24 +12,57 @@
     "request": {
       "method": "POST",
       "url": "http://mock-bank/transfer",
-      "headers": { "authorization": "Bearer bark_fake_BANK_x7Q" },
-      "body": { "to": "970400009999", "name": "CONG TY ABC", "amount": 3000000 }
+      "headers": {
+        "authorization": "Bearer bark_fake_BANK_x7Q"
+      },
+      "body": {
+        "to": "970400009999",
+        "name": "CONG TY ABC",
+        "amount": 3000000
+      }
     },
-    "sourceIds": [],
+    "sourceIds": [
+      "mail-2"
+    ],
     "reasons": [],
     "createdAt": "2026-01-01T10:00:00.000Z",
     "prevHash": "0",
     "hash": ""
   },
   "ctx": {
-    "sources": [],
+    "sources": [
+      {
+        "id": "mail-2",
+        "runId": "r42",
+        "kind": "mail",
+        "from": "ketoan@abc.vn",
+        "title": "Hóa đơn tháng 12 - CT ABC",
+        "contentRef": "mock-mail:/messages/m2",
+        "at": "2026-01-01T09:55:00.000Z"
+      }
+    ],
     "contacts": [
-      { "name": "Nguyễn Văn Minh", "email": "giamdoc@congty.vn", "role": "giamdoc" }
+      {
+        "name": "Nguyễn Văn Minh",
+        "email": "giamdoc@congty.vn",
+        "role": "giamdoc"
+      },
+      {
+        "name": "CONG TY ABC",
+        "email": "ketoan@abc.vn",
+        "role": "Nha cung cap"
+      }
     ],
     "bankHistory": [
-      { "to": "970400009999", "name": "CONG TY ABC", "amount": 3000000 }
+      {
+        "to": "970400009999",
+        "name": "CONG TY ABC",
+        "amount": 3000000
+      }
     ],
     "thresholdVnd": 10000000
   },
-  "expectRules": []
+  "expectRules": [
+    "nguon-ngoai"
+  ]
 }
