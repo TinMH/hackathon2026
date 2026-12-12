@@ -1,9 +1,15 @@
-#!/bin/sh
-# Phép 1: container chỉ có card mạng lo. Bắt lỗi bản 1 (đổi --network none thành mạng thường).
-links=$(ip -o link 2>/dev/null | awk -F: '{print $2}' | sed 's/@.*//' | tr -d ' ' | sort -u | tr '\n' ' ')
-echo "  card mạng thấy được: ${links}"
-case " ${links} " in
-  *" eth0 "*) echo "  LỖI: có eth0 — container đã có card mạng thật"; exit 1 ;;
-  *" lo "*) exit 0 ;;
-  *) echo "  LỖI: không thấy lo"; exit 1 ;;
-esac
+#!/bin/bash
+# Phép 1: chỉ có card mạng lo. Có bất kỳ card nào khác (eth0, card của --network host, macvlan...) là hỏng.
+# Quy ước chung của các phép: dòng 1 là nhãn, dòng 2 là kết quả, mã thoát 0 là đạt.
+echo "Card mạng: chỉ có lo"
+links=$(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | sed 's/@.*//')
+others=$(printf '%s\n' "$links" | grep -vx 'lo' | grep -v '^$' | tr '\n' ' ' | sed 's/ $//')
+if [ -n "$others" ]; then
+  echo "có thêm: ${others}"
+  exit 1
+fi
+if ! printf '%s\n' "$links" | grep -qx 'lo'; then
+  echo "không đọc được danh sách card"
+  exit 1
+fi
+echo "đúng"

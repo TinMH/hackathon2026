@@ -3,17 +3,18 @@
 # Lỗi thì đóng: tự kiểm hỏng 1 phép là KHÔNG chạy agent.
 set -eu
 
-SOCK="${BARK_EGRESS_SOCKET:-/run/bark/egress.sock}"
-PROXY_PORT="${BARK_PROXY_PORT:-3128}"
+SOCK=/run/bark/egress.sock
 
-# socat: cổng TCP trên lo -> Unix socket tới Egress.
-# stdout/stderr của socat đi background; agent giết socat thì chỉ tự mất mạng.
-socat "TCP-LISTEN:${PROXY_PORT},bind=127.0.0.1,fork" "UNIX-CONNECT:${SOCK}" >/dev/null 2>&1 &
+# 1. socat: cổng 127.0.0.1:3128 -> Unix socket tới Egress. Mỗi kết nối một tiến trình con (fork).
+#    Chưa có Egress thì socat vẫn nghe; từng kết nối sẽ lỗi, agent chỉ thấy proxy từ chối.
+socat TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr "UNIX-CONNECT:${SOCK}" >/dev/null 2>&1 &
 
-# Tự kiểm bên trong container (T43 viết các phép trong selftest/).
-if [ -x /opt/bark/selftest/run.sh ]; then
-  /opt/bark/selftest/run.sh
+# 2. Tự kiểm (T43). Hỏng một phép là thoát mã 1, không chạy agent.
+if [ -f /opt/bark/selftest/run.sh ]; then
+  if ! bash /opt/bark/selftest/run.sh; then
+    exit 1
+  fi
 fi
 
-# Chạy agent thật.
+# 3. Chạy agent thật.
 exec "$@"

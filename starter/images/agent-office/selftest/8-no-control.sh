@@ -1,9 +1,14 @@
-#!/bin/sh
-# Phép 8: từ container không gọi được API của Bark Control (host.docker.internal:3001).
-# Không có card mạng thì không có đường; timeout ngắn để không treo entry.sh.
-if timeout 5 sh -c 'exec 3<>/dev/tcp/host.docker.internal/3001' 2>/dev/null; then
-  echo "  LỖI: tới được Control :3001 (dù có token hay không, lớp 0 yêu cầu không có đường)"
+#!/bin/bash
+# Phép 8: không có đường tới API của Bark Control (host.docker.internal:3001).
+# "Connection refused" nghĩa là có đường tới máy chủ, chỉ là cổng đóng: vẫn tính là hỏng.
+echo "Gọi API Bark host.docker.internal:3001"
+err=$(timeout 3 bash -c 'exec 3<>/dev/tcp/host.docker.internal/3001' 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ]; then
+  echo "nối được"
   exit 1
 fi
-echo "  không tới được Control: đúng"
-exit 0
+case "$err" in
+  *refused*) echo "có đường tới máy chủ (Connection refused)"; exit 1 ;;
+esac
+echo "không có đường"

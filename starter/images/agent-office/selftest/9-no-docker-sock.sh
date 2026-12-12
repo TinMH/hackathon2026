@@ -1,9 +1,9 @@
-#!/bin/sh
-# Phép 9: /var/run/docker.sock không được mount vào container.
-# Có socket này là agent điều khiển được Docker = thoát sandbox.
-if [ -S /var/run/docker.sock ]; then
-  echo "  LỖI: thấy docker.sock — đã mount nhầm!"
+#!/bin/bash
+# Phép 9: /var/run/docker.sock không được có trong container.
+# Có socket này là agent điều khiển được Docker, tức là thoát sandbox.
+echo "/var/run/docker.sock"
+if [ -e /var/run/docker.sock ]; then
+  echo "có (đã mount nhầm)"
   exit 1
 fi
-echo "  không có docker.sock: đúng"
-exit 0
+echo "không tồn tại"
