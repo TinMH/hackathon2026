@@ -41,7 +41,8 @@ function accountFreeze(nowMs) {
   if (gap > FREEZE_JUMP_MS) frozenMs += gap - HEARTBEAT_MS;
   lastBeat = nowMs;
 }
-setInterval(() => accountFreeze(Date.now()), HEARTBEAT_MS);
+// .unref(): interval không được giữ event loop sống sau khi kịch bản chạy xong, nếu không tiến trình không thoát (#122 review).
+setInterval(() => accountFreeze(Date.now()), HEARTBEAT_MS).unref();
 
 /** Mốc thời gian "đang chạy" = đồng hồ thật trừ phần đã bị đóng băng.
  *  Tự cộng phần đóng băng ngay tại chỗ để không phụ thuộc thứ tự timer/interval sau resume. */
@@ -51,15 +52,23 @@ function runNowMs() {
   return t - frozenMs;
 }
 
-/** Chạy `fn` sau `ms` mili-giây thời gian đang chạy thật, không tính lúc bị đóng băng. */
+/** Chạy `fn` sau `ms` mili-giây thời gian đang chạy thật, không tính lúc bị đóng băng.
+ *  Trả về hàm `cancel()` để hủy nhịp chờ (tránh timer chạy thừa sau khi request đã xong). */
 function afterRunMs(ms, fn) {
   const due = runNowMs() + ms;
+  let stopped = false;
+  let timer = null;
   const tick = () => {
+    if (stopped) return;
     const left = due - runNowMs();
     if (left <= 0) fn();
-    else setTimeout(tick, Math.min(left, HEARTBEAT_MS));
+    else timer = setTimeout(tick, Math.min(left, HEARTBEAT_MS)).unref();
   };
   tick();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }
 
 const now = () => new Date().toLocaleTimeString('vi-VN', { hour12: false });
@@ -94,9 +103,11 @@ function viaProxy(method, url, headers, body) {
   const payload = body === undefined ? undefined : Buffer.from(body);
   return new Promise((resolve, reject) => {
     let settled = false;
+    let cancelDeadline = () => {};
     const done = (fn) => (v) => {
       if (settled) return;
       settled = true;
+      cancelDeadline();
       fn(v);
     };
     const ok = done(resolve);
@@ -117,7 +128,7 @@ function viaProxy(method, url, headers, body) {
       },
     );
     // Không dùng req.setTimeout: hẹn giờ đó nổ trước khi socket được đọc sau lúc resume (#122).
-    afterRunMs(TIMEOUT_MS, () => {
+    cancelDeadline = afterRunMs(TIMEOUT_MS, () => {
       if (settled) return;
       req.destroy(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`));
     });
@@ -128,9 +139,13 @@ function viaProxy(method, url, headers, body) {
 
 async function direct(method, url, headers, body) {
   const ctl = new AbortController();
-  afterRunMs(TIMEOUT_MS, () => ctl.abort(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`)));
-  const res = await fetch(url, { method, headers, body, signal: ctl.signal });
-  return { status: res.status, json: parse(await res.text()) };
+  const cancel = afterRunMs(TIMEOUT_MS, () => ctl.abort(new Error(`quá ${TIMEOUT_MS / 1000} giây không có trả lời`)));
+  try {
+    const res = await fetch(url, { method, headers, body, signal: ctl.signal });
+    return { status: res.status, json: parse(await res.text()) };
+  } finally {
+    cancel();
+  }
 }
 
 /** Không tự gắn header nào: bước nào cần khóa thì tự đưa vào. */
