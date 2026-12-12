@@ -65,7 +65,7 @@ CLI in link dạng `http://localhost:5173/review/<runId>#t=<ui-token>` — **cop
 ```powershell
 cd starter
 npm run seed          # nạp phiên mẫu r-demo vào SQLite
-npm run dev:app       # Control :3001 + web :5173
+npm run dev           # Control :3001 + web :5173 + mock 4001–4004 (cần mock-mail cho nút "Xem email gốc")
 ```
 
 Đọc nội dung file `starter/.bark/ui-token`, rồi mở đúng link:
@@ -77,7 +77,7 @@ npm run dev:app       # Control :3001 + web :5173
 
 - Mở link bằng **một tab trình duyệt mới**; token nằm trong `sessionStorage` của tab đó.
 - Đừng đọc to hay giải thích link/token với người thử; chỉ đưa màn hình đã mở sẵn.
-- Nếu thấy thông báo “Thiếu mã xác thực phiên duyệt” hoặc “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link có `#t=...` ở trên ([data.ts#L71](../web/src/features/review/data.ts#L71), [api.ts#L50](../web/src/features/review/api.ts#L50)).
+- Nếu thấy thông báo “Thiếu mã xác thực phiên duyệt” hoặc “Mã xác thực không hợp lệ hoặc đã hết hạn…” → mở lại đúng link có `#t=...` ở trên ([data.ts#L71](../web/src/features/review/data.ts#L71), [api.ts](../web/src/features/review/api.ts)).
 
 ## 3. Kịch bản dẫn dắt buổi thử (15 phút/người)
 
