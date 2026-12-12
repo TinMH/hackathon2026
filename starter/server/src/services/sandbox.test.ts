@@ -63,3 +63,39 @@ test('rejects invalid runId and invalid prefix lazily (matching cli/src/docker.t
     (err: unknown) => err instanceof HttpError && err.status === 400,
   );
 });
+
+test('rollback retries a volume that is still in use, then removes the rest', async () => {
+  let workTries = 0;
+  const removed: string[] = [];
+  const ctrl = createDockerSandboxControl(
+    'c1',
+    async (args) => {
+      if (args[0] === 'volume' && args[3] === 'c1-r1-work' && ++workTries < 3) {
+        throw new Error('Error response from daemon: remove c1-r1-work: volume is in use - [abc]');
+      }
+      if (args[0] === 'volume') removed.push(args[3]);
+    },
+    { ms: 1, max: 5 },
+  );
+  await ctrl.rollback('r1');
+  assert.equal(workTries, 3);
+  assert.deepEqual(removed, ['c1-r1-work', 'c1-r1-guard', 'c1-r1-sock']);
+});
+
+test('rollback reports a friendly 409 when a volume stays in use, after trying every volume', async () => {
+  const tried: string[] = [];
+  const ctrl = createDockerSandboxControl(
+    'c1',
+    async (args) => {
+      if (args[0] !== 'volume') return;
+      tried.push(args[3]);
+      if (args[3] === 'c1-r1-work') throw new Error('Error response from daemon: volume is in use - [abc]');
+    },
+    { ms: 1, max: 2 },
+  );
+  await assert.rejects(
+    () => ctrl.rollback('r1'),
+    (err: unknown) => err instanceof HttpError && err.status === 409 && !/daemon/.test(err.message),
+  );
+  assert.deepEqual(tried, ['c1-r1-work', 'c1-r1-work', 'c1-r1-guard', 'c1-r1-sock']);
+});
