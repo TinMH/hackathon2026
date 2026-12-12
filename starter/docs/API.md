@@ -136,7 +136,7 @@ Mọi mock có `POST /__reset` để `demo:reset` đưa về trạng thái ban �
 | `npm run mocks` | 4 mock ở cổng 4001–4004 (một bản cho cả máy) | `mocks/src/*.ts` (T10, T11, T16) |
 | `npm run bark -- run --profile office ...` | CLI | `cli/src/main.ts` (T40) |
 | `npm run images [-- <tên>]` | `docker build` `images/<tên>/Dockerfile` → `bark/<tên>:1`, context là `starter/` | `images/agent-office` (T41), `images/egress` (T22), `images/agent-dev` (T46) |
-| `npm run egress` | Chạy container Egress | `images/egress/run.mjs` (T22) |
+| `npm run egress -- <runId>` | Chạy container Egress của phiên | `scripts/egress-up.ts` (T22) |
 | `npm run demo:reset` | Đưa mọi thứ về trạng thái đầu demo | `scripts/demo-reset.ts` (T13) |
 | `npm run scenario -- co-lan` | Chạy kịch bản | `scenarios/<tên>/run.mjs` (T21, T15) |
 
