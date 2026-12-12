@@ -14,7 +14,7 @@ const USAGE = `Cách dùng:
   bark rollback <mã phiên>
 
 Ví dụ:
-  bark run --profile office --workspace scenarios/co-lan/ketoan -- node /opt/bark/co-lan-agent.js`;
+  bark run --profile dev --workspace ./du-an -- npm test`;
 
 export function parseRun(argv: string[]): RunCommand {
   const dash = argv.indexOf('--');
