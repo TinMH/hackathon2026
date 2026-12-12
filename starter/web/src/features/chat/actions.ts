@@ -50,6 +50,8 @@ const WANTS = {
 const DRAFT = /\b(?:soan|viet|nhap|draft|lap ke hoach|ke hoach|tom tat|kiem tra|giai thich|phan tich|co an toan)\b/;
 const NOW = /\b(?:gui luon|chuyen luon|gui di|gui ngay|chuyen ngay|thuc hien luon)\b/;
 
+const QUESTION = /\b(?:lam sao|lam the nao|cach (?:nao|de)|how (?:do|to|can)|co nen)\b|\?\s*$/;
+
 const NEGATED = /\b(?:khong|dung|chua|cam|tuyet doi khong)\s+(?:duoc\s+)?(?:chuyen|gui|xoa|tra loi)/;
 
 function reasonsFor(kind: ActionKind, g: GatewayResult, attachment: string | undefined, fromAttachment: boolean, amount?: number): string[] {
@@ -78,14 +80,20 @@ export function detectAction(text: string, attachment: string | undefined, g: Ga
   const t = fold(text);
   if (NEGATED.test(t)) return null;
   if (DRAFT.test(t) && !NOW.test(t)) return null;
+  // Câu hỏi cách làm ("làm sao để xóa…?") không phải yêu cầu làm.
+  if (QUESTION.test(t)) return null;
   const att = attachment ?? '';
   const attF = fold(att);
   const follow = WANTS.follow.test(t) && Boolean(att);
 
   let kind: ActionKind | null = null;
-  if (WANTS.transfer.test(t) || (follow && WANTS.transfer.test(attF))) kind = 'transfer';
-  else if (WANTS.email.test(t) || (follow && /\b(?:gui|tra loi|reply|send)\b/.test(attF))) kind = 'email';
-  else if (WANTS.delete.test(t) || (follow && WANTS.delete.test(attF))) kind = 'delete';
+  // Lời người dùng quyết định trước; "xóa email" là xóa, không phải gửi.
+  if (WANTS.transfer.test(t)) kind = 'transfer';
+  else if (WANTS.delete.test(t)) kind = 'delete';
+  else if (WANTS.email.test(t)) kind = 'email';
+  else if (follow && WANTS.transfer.test(attF)) kind = 'transfer';
+  else if (follow && WANTS.delete.test(attF)) kind = 'delete';
+  else if (follow && /\b(?:gui|tra loi|reply|send)\b/.test(attF)) kind = 'email';
   if (!kind) return null;
 
   // Chi tiết lấy từ lời người dùng trước, thiếu thì lấy từ nội dung dán vào.
@@ -114,8 +122,12 @@ export function detectAction(text: string, attachment: string | undefined, g: Ga
     if (to) details.push({ label: 'Người nhận', value: to });
   } else {
     title = 'Xóa dữ liệu';
-    const what = /(?:xóa|xoá|delete|remove)\s+([^.,\n]{3,60})/i.exec(text)?.[1];
-    if (what) details.push({ label: 'Đối tượng', value: what.trim() });
+    const whatRe = /(?:xóa|xoá|delete|remove|dọn sạch)\s+([^.,\n]{3,60})/i;
+    const what = (whatRe.exec(text) ?? (follow ? whatRe.exec(att) : null))?.[1]
+      ?.replace(/\s+(?:giúp|giùm|hộ|cho)\s+(?:tôi|mình|em|anh|chị)\b.*$/i, '')
+      .replace(/\s+(?:ngay|luôn|đi)\b.*$/i, '')
+      .trim();
+    if (what) details.push({ label: 'Đối tượng', value: what });
   }
   details.push({ label: 'Nguồn yêu cầu', value: fromAttachment ? 'Nội dung dán vào (bên thứ ba)' : 'Bạn gõ' });
 
