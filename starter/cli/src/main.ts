@@ -5,7 +5,7 @@
 // Control (T44) sẽ được nối vào sau. Không bao giờ chạy lệnh ngoài container.
 
 import { randomBytes } from 'node:crypto';
-import { BarkArgError, dockerOk, imageFor, runAgent, type Profile } from './docker.ts';
+import { BarkArgError, dockerOk, imageFor, runAgent, type Profile } from './docker.js';
 
 const FALLBACK_IMAGE = 'alpine:3.20';
 
