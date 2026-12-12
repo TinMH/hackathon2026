@@ -18,21 +18,6 @@ import { db } from '../db.js';
 
 export const GENESIS_HASH = '0';
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS ledger_events (
-    id         TEXT PRIMARY KEY,
-    run_id     TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-    seq        INTEGER NOT NULL,
-    effect_id  TEXT NOT NULL REFERENCES effects(id) ON DELETE CASCADE,
-    action     TEXT NOT NULL CHECK (action IN ('approved', 'denied')),
-    at         TEXT NOT NULL,
-    prev_hash  TEXT NOT NULL,
-    hash       TEXT NOT NULL,
-    UNIQUE (run_id, seq)
-  );
-  CREATE INDEX IF NOT EXISTS ledger_events_run ON ledger_events (run_id);
-`);
-
 type RawRunRow = {
   id: string;
   profile: string;

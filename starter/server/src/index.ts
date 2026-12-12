@@ -4,10 +4,11 @@ import compression from 'compression';
 import path from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { PORTS } from '@bark/shared';
 import { errorHandler } from './lib/http.js';
 
 const app = express();
-const PORT = Number(process.env.PORT ?? 3000);
+const PORT = Number(process.env.PORT ?? PORTS.control);
 
 app.use(cors());
 app.use(compression());
