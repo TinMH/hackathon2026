@@ -11,7 +11,7 @@ export const router = Router();
 
 function getRunRowOrThrow(id: string): Record<string, unknown> {
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Run ${id} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy phiên ${id}`);
   return row;
 }
 
@@ -83,7 +83,7 @@ router.get('/:id/sources/:sid', requireToken('ui'), async (req, res) => {
   const row = db
     .prepare('SELECT * FROM provenance WHERE id = ? AND run_id = ?')
     .get(sid, id) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Source ${sid} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy nguồn ${sid}`);
 
   const prov = rowToProvenance(row);
   if (prov.contentRef.startsWith('mock-mail:')) {

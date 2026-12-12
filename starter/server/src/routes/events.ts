@@ -12,7 +12,7 @@ export const router = Router();
 router.get('/', requireToken('ui', { allowQuery: true }), (req, res) => {
   const runId = typeof req.query.run === 'string' ? req.query.run : '';
   const row = db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
-  if (!row) throw new HttpError(404, `Run ${runId} not found`);
+  if (!row) throw new HttpError(404, `Không tìm thấy phiên ${runId}`);
 
   const unsubscribe = subscribe(runId, res);
   // Gửi ngay trạng thái hiện tại để giao diện khỏi chờ.
