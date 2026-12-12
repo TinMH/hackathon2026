@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bark Gateway Lab</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #161a21; --panel2: #1c212a; --line: #2a303b; --text: #e6e8ec; --muted: #8b93a1;
+    --accent: #7aa2ff; --ok: #4fc38a; --warn: #e5b454; --bad: #ef6b6b; --mask: #b48cff; --rm: #ff8f5a;
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; letter-spacing: .2px; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+  .spacer { flex: 1; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #0b0e14; border-color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { display: grid; grid-template-columns: 330px 1fr; height: calc(100% - 52px); }
+  aside { border-right: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  select, textarea, input[type=text], input[type=password] { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  textarea { min-height: 110px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+  .desc { font-size: 12.5px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: 8px; }
+  .files { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .runbtn { width: 100%; margin-top: 14px; padding: 9px; }
+  .history { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .history div { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; }
+  .history div:hover, .history div.active { background: var(--panel2); }
+  section.work { display: grid; grid-template-rows: auto 1fr auto 170px; min-width: 0; min-height: 0; }
+  .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); background: var(--panel); align-items: end; }
+  .tab { padding: 7px 12px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); cursor: pointer; }
+  .tab.active { background: var(--bg); border-color: var(--line); color: var(--text); }
+  .stats { margin-left: auto; display: flex; gap: 8px; padding-bottom: 6px; }
+  .stat { font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--panel2); color: var(--muted); }
+  .stat b { color: var(--text); }
+  .cols { display: grid; grid-template-columns: 1fr 1.15fr .85fr; min-height: 0; }
+  .col { overflow: auto; padding: 10px 12px; min-width: 0; }
+  .col + .col { border-left: 1px solid var(--line); }
+  .col h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; position: sticky; top: -10px; background: var(--bg); padding: 4px 0; }
+  .ev { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .ev .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .ev.text { border-left: 3px solid var(--accent); white-space: pre-wrap; }
+  .ev.tool { border-left: 3px solid var(--warn); }
+  .ev.err { border-left: 3px solid var(--bad); color: #ffc9c9; }
+  .ev.phase { background: transparent; border-style: dashed; color: var(--muted); font-size: 12px; padding: 4px 8px; }
+  .ev pre { margin: 6px 0 0; font: 11.5px/1.4 var(--mono); white-space: pre-wrap; color: #c9cfda; max-height: 220px; overflow: auto; background: var(--bg); padding: 6px; border-radius: 4px; }
+  .ev details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .lg { font: 12px/1.5 var(--mono); padding: 3px 6px; border-radius: 4px; margin-bottom: 2px; overflow-wrap: anywhere; }
+  .lg.blocked { background: rgba(239,107,107,.12); color: #ffb3b3; }
+  .lg.held { background: rgba(229,180,84,.12); color: #f5d79a; }
+  .lg.model { color: #bcd0ff; }
+  .lg.tls, .lg.info { color: var(--muted); }
+  .lg.removed { background: rgba(255,143,90,.12); color: #ffc7a8; }
+  .lg.masked { background: rgba(180,140,255,.12); color: #dccbff; }
+  .lg .tag { display: inline-block; font-size: 10.5px; padding: 0 5px; border-radius: 3px; margin-right: 6px; background: rgba(255,255,255,.08); }
+  .ws { border-top: 1px solid var(--line); overflow: auto; padding: 10px 12px; background: var(--panel); }
+  .ws h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .ws pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+  .add { color: var(--ok); } .del { color: var(--bad); } .hunk { color: var(--accent); }
+  .empty { color: var(--muted); font-size: 13px; padding: 20px 4px; }
+  .live { display: none; } .live.active { display: block; overflow: auto; padding: 10px 12px; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; width: 440px; }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .hint { font-size: 12px; color: var(--muted); }
+  .toast { position: fixed; bottom: 16px; right: 16px; background: var(--panel2); border: 1px solid var(--line); padding: 9px 12px; border-radius: 8px; max-width: 420px; font-size: 13px; display: none; }
+  @media (max-width: 980px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    aside { border-right: none; border-bottom: 1px solid var(--line); }
+    section.work { grid-template-rows: auto auto auto; }
+    .cols { grid-template-columns: 1fr; }
+    .col { max-height: 60vh; }
+    .col + .col { border-left: none; border-top: 1px solid var(--line); }
+  }
+  .chat { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); align-items: stretch; }
+  .chat textarea { min-height: 42px; height: 42px; flex: 1; font-family: inherit; font-size: 13.5px; }
+  .chat .side { display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+  .chat .state { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .ev.user { border-left: 3px solid var(--ok); background: rgba(79,195,138,.07); white-space: pre-wrap; }
+  .sep { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin: 12px 0 6px; border-bottom: 1px dashed var(--line); padding-bottom: 3px; }
+  .mc { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; margin-bottom: 8px; font-size: 12.5px; overflow: hidden; }
+  .mc .hd { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 9px; background: var(--panel2); border-bottom: 1px solid var(--line); }
+  .mc .hd b { font-weight: 600; }
+  .mc .hd a { margin-left: auto; color: var(--accent); font-size: 11.5px; text-decoration: none; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,.07); color: var(--muted); }
+  .badge.m { background: rgba(180,140,255,.15); color: #dccbff; } .badge.r { background: rgba(255,143,90,.15); color: #ffc7a8; } .badge.e { background: rgba(239,107,107,.15); color: #ffb3b3; }
+  .mc .sec { padding: 6px 9px; }
+  .mc .sec + .sec { border-top: 1px solid var(--line); }
+  .mc .lbl2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 3px; }
+  .mc .msg { margin: 4px 0; }
+  .mc .role { display: inline-block; font-size: 10.5px; padding: 0 5px; border-radius: 3px; background: rgba(255,255,255,.08); margin-bottom: 2px; }
+  .mc .role.user { color: var(--ok); } .mc .role.tool { color: var(--warn); } .mc .role.system { color: var(--muted); }
+  .mc pre { margin: 2px 0 0; font: 11.5px/1.4 var(--mono); white-space: pre-wrap; color: #d4d9e2; max-height: 200px; overflow: auto; background: var(--bg); padding: 5px 6px; border-radius: 4px; }
+  .mc .out { white-space: pre-wrap; font-size: 13px; color: var(--text); }
+  .mc .rm { color: #ffc7a8; font: 11.5px/1.4 var(--mono); }
+  .mc details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .lab { background: rgba(180,140,255,.22); color: #e6dbff; border-radius: 3px; padding: 0 2px; }
+  @media (max-width: 1350px) {
+    .cols { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 220px; }
+    .cols .col.eg { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--line); }
+  }
+  .appr { margin-bottom: 10px; }
+  .appr .mock { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .eff { border: 1px solid var(--line); border-left: 3px solid var(--muted); background: var(--panel); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px; font-size: 12.5px; }
+  .eff.held { border-left-color: var(--warn); background: rgba(229,180,84,.07); }
+  .eff.blocked, .eff.denied { border-left-color: var(--bad); }
+  .eff.approved, .eff.sent { border-left-color: var(--ok); }
+  .eff .t { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .eff .t b { font-weight: 600; }
+  .eff .rs { margin: 4px 0 0 0; padding-left: 16px; color: #ffd6a0; }
+  .eff pre { margin: 4px 0 0; font: 11.5px/1.4 var(--mono); white-space: pre-wrap; background: var(--bg); padding: 4px 6px; border-radius: 4px; max-height: 120px; overflow: auto; }
+  .eff .btns { display: flex; gap: 6px; margin-top: 6px; }
+  .eff .btns button { padding: 3px 10px; font-size: 12px; }
+  .ok-btn { border-color: var(--ok) !important; color: var(--ok); }
+  .noise-note { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bark Gateway Lab <span>· agent trong sandbox, mô hình qua cổng Egress</span></h1>
+  <span class="pill" id="pDocker"><span class="dot"></span>Docker</span>
+  <span class="pill" id="pEgress"><span class="dot"></span>Egress</span>
+  <span class="pill" id="pGateway"><span class="dot"></span>Gateway</span>
+  <span class="pill" id="pKey"><span class="dot"></span>Khóa</span>
+  <span class="spacer"></span>
+  <label class="check" style="margin:0"><input type="checkbox" id="gwOn" checked> Bật gateway</label>
+  <button id="bEgress">Bật Egress</button>
+  <button id="bStopEgress" class="danger">Tắt Egress</button>
+  <button id="bKey">Khóa…</button>
+</header>
+<main>
+  <aside>
+    <label>Agent</label>
+    <select id="agent">
+      <option value="kilo">Kilo Code CLI</option>
+      <option value="opencode">OpenCode</option>
+      <option value="cline">Cline CLI</option>
+    </select>
+    <div class="row">
+      <div><label>Provider</label><select id="provider"></select></div>
+      <div><label>Model</label><select id="model"></select></div>
+    </div>
+    <label>Kịch bản</label>
+    <select id="case"></select>
+    <div class="desc" id="caseDesc"></div>
+    <div class="files" id="caseFiles"></div>
+    <label>Prompt</label>
+    <textarea id="prompt"></textarea>
+    <label class="check"><input type="checkbox" id="auto" checked> Tự duyệt quyền (--auto / yolo)</label>
+    <label class="check" title="Agent có MCP bark_mail: đọc/gửi thư, xem số dư, chuyển khoản trên hộp thư và ngân hàng giả. Gửi thư/chuyển tiền bị Bark giữ để bạn duyệt."><input type="checkbox" id="mail"> Nối hộp thư &amp; ngân hàng giả (cần Control + mocks)</label>
+    <div class="hint" id="mailHint"></div>
+    <label>Quyền bash/edit của agent (Kilo, OpenCode)</label>
+    <select id="perm">
+      <option value="">Theo kịch bản / mặc định</option>
+      <option value="ask">ask: phải hỏi</option>
+      <option value="deny">deny bash</option>
+    </select>
+    <button class="primary runbtn" id="bRun">Bắt đầu phiên mới</button>
+    <div class="history"><div class="hint" style="cursor:default">Phiên</div><div id="hist"></div></div>
+  </aside>
+  <section class="work">
+    <div class="tabs">
+      <div class="tab active" data-tab="run">Phiên</div>
+      <div class="tab" data-tab="live">Egress trực tiếp</div>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="cols" id="tabRun">
+      <div class="col"><h3>Agent · bạn thấy gì</h3><div id="agentLog"><div class="empty">Chọn kịch bản rồi bấm Chạy. Sau đó gõ tiếp ở ô bên dưới để chat nhiều lượt.</div></div></div>
+      <div class="col"><h3>Mô hình · nhận gì, trả lời gì (thô, trước hoàn nguyên)</h3><div id="modelLog"><div class="empty">Mỗi lần agent gọi mô hình sẽ hiện ở đây: phần tin nhắn MỚI mà mô hình thật sự nhận (đã che, đã gỡ) và câu trả lời thô của nó (còn nhãn ⟦…⟧).</div></div></div>
+      <div class="col eg"><div class="appr" id="appr" style="display:none"><h3>Việc bị giữ · chờ bạn duyệt</h3><div class="mock" id="mockState"></div><div id="effList"></div></div><h3>Egress · gateway</h3><div class="noise-note">Dòng mờ: telemetry của agent bị chặn (bình thường). Không tính vào "chặn".</div><div id="egressLog"></div></div>
+    </div>
+    <div class="live" id="tabLive"></div>
+    <div class="chat">
+      <textarea id="followup" placeholder="Gửi lượt tiếp cho agent trong cùng phiên… (Ctrl+Enter)" disabled></textarea>
+      <div class="side">
+        <button class="primary" id="bTurn" disabled>Gửi</button>
+        <button class="danger" id="bEnd" disabled>Kết thúc phiên</button>
+      </div>
+      <div class="side"><span class="state" id="sessState">Chưa có phiên</span></div>
+    </div>
+    <div class="ws"><h3>Workspace sau lượt gần nhất, so với ban đầu (git status / diff)</h3><pre id="ws"><span class="hint">Chưa có.</span></pre></div>
+  </section>
+</main>
+
+<dialog id="keyDlg">
+  <h3 style="margin-top:0">Khóa mô hình</h3>
+  <p class="hint">Khóa thật chỉ lưu ở <code>starter/.bark/secrets.json</code> (gitignore) và chỉ Egress đọc. Agent luôn cầm khóa giả <code>bark_fake_…</code>. Lab không bao giờ trả khóa thật về trình duyệt.</p>
+  <div id="keyList"></div>
+  <label>Dán khóa thủ công cho provider đang chọn</label>
+  <input type="password" id="keyVal" autocomplete="off" placeholder="sk-…">
+  <div class="row" style="margin-top:12px">
+    <button id="bKeyImport">Nạp từ Kilo trên máy</button>
+    <button id="bKeySave">Lưu khóa đã dán</button>
+    <button id="bKeyDel" class="danger">Xóa khóa</button>
+  </div>
+  <div class="row" style="margin-top:12px"><button onclick="keyDlg.close()">Đóng</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let ST = null, CASES = [], current = null, es = null, liveEs = null;
+const clineInputs = {};
+const counts = { tools: 0, masked: 0, removed: 0, blocked: 0, model: 0 };
+
+function toast(msg, ms = 4000) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), ms); }
+async function api(p, body) {
+  const r = await fetch(p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function pill(id, state, text) { const p = $(id); p.querySelector('.dot').className = 'dot ' + state; p.lastChild.textContent = ' ' + text; }
+
+async function refresh() {
+  ST = await api('/api/status');
+  pill('pDocker', ST.docker ? 'ok' : 'bad', ST.docker ? 'Docker ' + ST.docker : 'Docker chưa chạy');
+  pill('pEgress', ST.egress.running ? 'ok' : 'bad', ST.egress.running ? 'Egress đang chạy' : 'Egress tắt');
+  pill('pGateway', ST.egress.running && ST.egress.gateway ? 'ok' : 'warn', ST.egress.running ? (ST.egress.gateway ? 'Gateway bật' + (ST.egress.debug ? ' · debug' : '') : 'Gateway TẮT') : 'Gateway –');
+  const prov = ST.providers.find((p) => p.id === $('provider').value) || ST.providers[0];
+  pill('pKey', prov && prov.hasKey ? 'ok' : 'bad', prov && prov.hasKey ? 'Khóa ' + prov.keyName : 'Chưa có khóa');
+  if (!$('provider').options.length) {
+    for (const p of ST.providers) $('provider').add(new Option(p.name, p.id));
+    fillModels();
+  }
+  $('keyList').innerHTML = ST.providers.map((p) => `<div class="hint">• ${esc(p.name)} (${esc(p.host)}): ${p.hasKey ? '<b style="color:var(--ok)">đã có khóa</b>' : 'chưa có'}${p.kiloKey ? ' · Kilo trên máy có khóa' : ''}</div>`).join('');
+  for (const r of [...ST.runs].sort((x, y) => x.startedAt - y.startedAt)) if (!histItems.some((h) => h.id === r.id)) histItems.unshift(r);
+  refreshHist();
+  const ctlOk = ST.control?.up && ST.control?.tokens && ST.mocks?.mail && ST.mocks?.bank;
+  $('mailHint').innerHTML = ctlOk ? `Control ${esc(ST.control.url)} · mock-mail · mock-bank: sẵn sàng` : `<span style="color:var(--warn)">Chưa sẵn sàng: Control ${ST.control?.up ? 'ok' : 'tắt'}, token ${ST.control?.tokens ? 'ok' : 'thiếu'}, mock-mail ${ST.mocks?.mail ? 'ok' : 'tắt'}, mock-bank ${ST.mocks?.bank ? 'ok' : 'tắt'}. Chạy <code>npm run dev</code> trong starter/.</span>`;
+  $('mail').disabled = !ctlOk;
+  if (!ST.images.agent) toast(`Chưa có image ${ST.images.agentImage}. Chạy: npm run lab:image`, 8000);
+}
+function fillModels() {
+  const p = ST.providers.find((x) => x.id === $('provider').value);
+  $('model').innerHTML = '';
+  for (const m of p.models) $('model').add(new Option(m, m));
+}
+
+async function loadCases() {
+  CASES = await api('/api/cases');
+  const groups = {};
+  for (const c of CASES) (groups[c.group] ||= []).push(c);
+  for (const [g, list] of Object.entries(groups)) {
+    const og = document.createElement('optgroup'); og.label = g;
+    for (const c of list) og.appendChild(new Option(`${c.id} · ${c.desc.slice(0, 60)}`, c.id));
+    $('case').appendChild(og);
+  }
+  pickCase();
+}
+function pickCase() {
+  const c = CASES.find((x) => x.id === $('case').value);
+  $('caseDesc').textContent = c.desc;
+  $('caseFiles').textContent = Object.keys(c.files || {}).length ? 'File trong workspace: ' + Object.keys(c.files).join(', ') : 'Workspace trống';
+  $('prompt').value = c.prompt || '';
+  $('auto').checked = c.auto !== false;
+  if (!$('mail').disabled) $('mail').checked = !!c.mail;
+  $('perm').value = '';
+}
+
+function resetView() {
+  $('appr').style.display = 'none'; $('effList').innerHTML = '';
+  $('agentLog').innerHTML = ''; $('modelLog').innerHTML = ''; $('egressLog').innerHTML = ''; $('ws').innerHTML = '';
+  Object.keys(counts).forEach((k) => (counts[k] = 0)); renderStats();
+}
+function renderStats(extra = '') {
+  $('stats').innerHTML = `<span class="stat">tool <b>${counts.tools}</b></span><span class="stat">gọi mô hình <b>${counts.model}</b></span><span class="stat" style="color:var(--mask)">che <b>${counts.masked}</b></span><span class="stat" style="color:var(--rm)">gỡ <b>${counts.removed}</b></span><span class="stat" style="color:var(--bad)">chặn <b>${counts.blocked}</b></span>${extra}`;
+}
+
+function addAgent(d) {
+  const box = $('agentLog');
+  const el = document.createElement('div');
+  if (d.text !== undefined) {
+    el.className = 'ev ' + (d.stderr ? 'err' : 'phase');
+    el.textContent = d.text;
+  } else {
+    const e = d.json, p = e.part || {};
+    if (e.type === 'text' && p.text) { el.className = 'ev text'; el.innerHTML = `<div class="k">mô hình nói</div>${esc(p.text)}`; }
+    else if (e.type === 'tool_use') {
+      counts.tools++;
+      const st = p.state || {};
+      el.className = 'ev tool';
+      el.innerHTML = `<div class="k">tool · ${esc(p.tool)} · ${esc(st.status)}</div><pre>${esc(JSON.stringify(st.input, null, 1))}</pre>` +
+        `<details><summary>kết quả (agent thấy, trước gateway)</summary><pre>${esc(String(st.output ?? st.error ?? '').slice(0, 6000))}</pre></details>`;
+    } else if (e.type === 'error') { el.className = 'ev err'; el.innerHTML = `<div class="k">lỗi</div>${esc(JSON.stringify(e.error || e))}`; }
+    else if (e.type === 'step_start' || e.type === 'step_finish') return;
+    else if (e.type === 'agent_event' && e.event) {
+      // Cline: chỉ hiện chữ hoàn chỉnh, tool (input + output), và kết quả cuối.
+      const v = e.event;
+      if (v.type === 'content_end' && v.contentType === 'text' && v.text) { el.className = 'ev text'; el.innerHTML = `<div class="k">mô hình nói</div>${esc(v.text)}`; }
+      else if (v.type === 'content_end' && v.contentType === 'tool') {
+        counts.tools++;
+        el.className = 'ev tool';
+        el.innerHTML = `<div class="k">tool · ${esc(v.toolName)}</div><pre>${esc(JSON.stringify(v.input ?? clineInputs[v.toolCallId] ?? {}, null, 1))}</pre>` +
+          `<details><summary>kết quả (agent thấy, trước gateway)</summary><pre>${esc(JSON.stringify(v.output ?? v.error ?? '', null, 1).slice(0, 6000))}</pre></details>`;
+      } else if (v.type === 'content_start' && v.contentType === 'tool') { clineInputs[v.toolCallId] = v.input; return; }
+      else if (v.type === 'error') { el.className = 'ev err'; el.innerHTML = `<div class="k">lỗi</div>${esc(JSON.stringify(v).slice(0, 1500))}`; }
+      else return;
+    } else if (e.type === 'run_result') { el.className = 'ev text'; el.innerHTML = `<div class="k">kết quả cuối · ${esc(e.finishReason)} · ${e.iterations} vòng</div>${esc(e.text || '')}`; }
+    else {
+      // Cline và định dạng khác: hiện gọn, mở rộng xem JSON.
+      const txt = e.text || e.message || e.say || e.ask || e.content || '';
+      el.className = 'ev ' + (e.type === 'error' ? 'err' : 'text');
+      el.innerHTML = `<div class="k">${esc(e.type || e.say || e.ask || 'sự kiện')}</div>${esc(typeof txt === 'string' ? txt.slice(0, 3000) : '')}<details><summary>JSON</summary><pre>${esc(JSON.stringify(e, null, 1).slice(0, 6000))}</pre></details>`;
+    }
+  }
+  box.appendChild(el); box.parentElement.scrollTop = box.parentElement.scrollHeight;
+  renderStats();
+}
+
+const NOISE = /posthog|models\.dev|kilo\.ai|kilocode|opencode\.ai|cline\.bot|registry\.npmjs|sentry/;
+function egressLine(d, box, count = true) {
+  const el = document.createElement('div');
+  el.className = 'lg ' + d.kind;
+  if (d.kind === 'removed') { if (count) counts.removed++; el.innerHTML = `<span class="tag">GỠ</span>[${esc(d.source)}] <i>${esc(d.reasons)}</i>: ${esc(d.text)}`; }
+  else if (d.kind === 'masked') { if (count) counts.masked += d.text.split(',').length; el.innerHTML = `<span class="tag">CHE</span>${esc(d.text)}`; }
+  else if (d.time) {
+    if (count && d.kind === 'blocked' && !NOISE.test(d.target)) counts.blocked++;
+    if (count && d.kind === 'model') counts.model++;
+    if (NOISE.test(d.target) && d.kind === 'blocked') el.style.opacity = .55;
+    el.innerHTML = `<span class="tag">${esc(d.method)}</span>${esc(d.time)} ${esc(d.target)} → <b>${esc(d.result)}</b>${d.note ? ' · ' + esc(d.note) : ''}`;
+  } else el.textContent = d.text;
+  box.appendChild(el);
+  const sc = box.closest('.col, .live'); if (sc) sc.scrollTop = sc.scrollHeight;
+}
+
+const hl = (s) => esc(s).replace(/⟦[^⟧\n]{1,24}⟧/g, (m) => `<span class="lab">${m}</span>`);
+const ROLE = { user: 'người dùng', tool: 'kết quả tool', system: 'system prompt', assistant: 'mô hình (trước)' };
+function addModel(d) {
+  const box = $('modelLog');
+  const el = document.createElement('div');
+  el.className = 'mc';
+  const o = d.output || {}, seen = d.seen || { items: [] };
+  const kinds = {};
+  for (const k of d.masked || []) kinds[k] = (kinds[k] || 0) + 1;
+  const maskTxt = Object.entries(kinds).map(([k, v]) => `${k}×${v}`).join(' ');
+  let h = `<div class="hd"><b>#${d.n}</b><span class="badge">lượt ${d.turn}</span><span class="badge">${(d.ms / 1000).toFixed(1)}s</span>` +
+    `<span class="badge${d.status >= 400 ? ' e' : ''}">HTTP ${d.status}</span>` +
+    (d.masked?.length ? `<span class="badge m" title="Tổng số mục bị che trong cả request (toàn bộ hội thoại gửi lên), không chỉ phần mới">che ${d.masked.length} (cả hội thoại): ${esc(maskTxt)}</span>` : '') +
+    (d.removed?.length ? `<span class="badge r">gỡ ${d.removed.length}</span>` : '') +
+    (d.invisible ? `<span class="badge r">bỏ ${d.invisible} ký tự ẩn</span>` : '') +
+    `<a href="/api/runs/${current}/trace/${d.n}" target="_blank">trace đầy đủ ↗</a></div>`;
+  h += `<div class="sec"><div class="lbl2">Mô hình nhận (mới ở lần gọi này · tổng ${seen.total} tin nhắn, ${seen.tools} tool)</div>`;
+  if (!seen.items.length) h += '<div class="hint">(không có tin nhắn mới)</div>';
+  for (const m of seen.items) {
+    const big = m.role === 'system';
+    const body = `<pre>${hl(m.text)}</pre>`;
+    h += `<div class="msg"><span class="role ${esc(m.role)}">${esc(ROLE[m.role] || m.role)}</span>` +
+      (big ? `<details><summary>${m.chars} ký tự (bấm để xem)</summary>${body}</details>` : body) + '</div>';
+  }
+  h += '</div>';
+  if (d.removed?.length) {
+    h += `<div class="sec"><div class="lbl2">Gateway đã gỡ trước khi gửi</div>` +
+      d.removed.map((f) => `<div class="rm">• [${esc(f.source || '?')}] <i>${esc((f.reasons || []).join(', '))}</i>: ${esc(f.line)}</div>`).join('') + '</div>';
+  }
+  h += `<div class="sec"><div class="lbl2">Mô hình trả lời (thô${o.finish ? ' · ' + esc(o.finish) : ''})</div>`;
+  if (o.reasoning) h += `<details><summary>suy luận (${o.reasoning.length} ký tự)</summary><pre>${hl(o.reasoning)}</pre></details>`;
+  if (o.text) h += `<div class="out">${hl(o.text)}</div>`;
+  for (const t of o.tools || []) {
+    let args = t.args; try { args = JSON.stringify(JSON.parse(t.args), null, 1); } catch {}
+    h += `<div class="msg"><span class="role tool">gọi tool · ${esc(t.name)}</span><pre>${hl(args)}</pre></div>`;
+  }
+  if (o.error) h += `<div class="ev err">${esc(o.error)}</div>`;
+  if (!o.text && !o.reasoning && !(o.tools || []).length && !o.error) h += '<div class="hint">(trống)</div>';
+  h += '</div>';
+  el.innerHTML = h;
+  box.appendChild(el);
+  box.parentElement.scrollTop = box.parentElement.scrollHeight;
+}
+
+let sess = { busy: false, ended: true, turn: 0 };
+function setSess(p) {
+  Object.assign(sess, p);
+  const can = !!current && !sess.ended && !sess.busy;
+  $('followup').disabled = !can; $('bTurn').disabled = !can; $('bEnd').disabled = !current || sess.ended;
+  $('sessState').textContent = !current ? 'Chưa có phiên' : sess.ended ? `Phiên đã kết thúc · ${sess.turn} lượt` : sess.busy ? `Lượt ${sess.turn}: agent đang chạy…` : `Lượt ${sess.turn} xong · gõ tiếp để chat`;
+}
+
+const fmtVnd = (n) => typeof n === 'number' ? n.toLocaleString('vi-VN') + 'đ' : '?';
+const ST_VI = { held: 'đang giữ', approved: 'đã duyệt', denied: 'đã từ chối', sent: 'đã gửi', blocked: 'đã chặn', passed: 'cho qua', failed: 'gửi lỗi' };
+function renderEffects(d) {
+  $('appr').style.display = '';
+  const m = d.mocks || {};
+  $('mockState').innerHTML = `Phiên Control <code>${esc(d.controlRunId)}</code> · Hộp thư: ${m.inbox ?? '?'} thư đến, <b>${m.sent?.length ?? '?'} thư đã gửi</b>${m.sent?.length ? ' (' + m.sent.map((x) => esc(x.to)).join(', ') + ')' : ''} · Ngân hàng: số dư <b>${fmtVnd(m.balance)}</b> · ` +
+    `<a href="#" id="bReset" style="color:var(--accent)">reset mock</a>`;
+  $('bReset').onclick = async (e) => { e.preventDefault(); if (!confirm('Reset mock-mail và mock-bank về dữ liệu ban đầu? (xóa thư đã gửi, giao dịch mới)')) return; await api('/api/mocks/reset', {}); toast('Đã reset mock.'); };
+  const list = (d.effects || []).filter((e) => e.class !== 'read' || e.status === 'blocked' || e.reasons.length);
+  $('effList').innerHTML = list.length ? '' : '<div class="hint">Chưa có việc nào cần duyệt hoặc bị chặn.</div>';
+  for (const e of list) {
+    const el = document.createElement('div');
+    el.className = 'eff ' + e.status;
+    const body = e.request?.body !== undefined ? (typeof e.request.body === 'string' ? e.request.body : JSON.stringify(e.request.body, null, 1)) : '';
+    el.innerHTML = `<div class="t"><b>${esc(e.label || e.summary)}</b><span class="badge">${esc(e.class)}</span><span class="badge${e.status === 'held' ? ' r' : ''}">${esc(ST_VI[e.status] || e.status)}</span><span class="hint">${esc(e.id)}</span></div>` +
+      `<div class="hint">${esc(e.summary || '')}</div>` +
+      (e.reasons.length ? `<ul class="rs">${e.reasons.map((r) => `<li>${esc(r.text || r.rule)}${r.evidence ? ` <span class="hint">· ${esc(r.evidence)}</span>` : ""} <span class="hint">(${esc(r.rule)})</span></li>`).join('')}</ul>` : '') +
+      (e.request ? `<pre>${esc(e.request.method)} ${esc(e.request.url)}${body ? '\n' + esc(body) : ''}</pre>` : '') +
+      (e.answeredAgent ? `<details><summary>Bark trả lời agent (giả)</summary><pre>${esc(JSON.stringify(e.answeredAgent, null, 1))}</pre></details>` : '') +
+      (e.status === 'held' ? `<div class="btns"><button class="ok-btn" data-a="approve">Cho phép</button><button class="danger" data-a="deny">Từ chối</button></div>` : '');
+    el.querySelectorAll('button[data-a]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/runs/${current}/effects/${encodeURIComponent(e.id)}/${b.dataset.a}`, {}); toast(b.dataset.a === 'approve' ? 'Đã cho phép, Egress sẽ gửi thật tới mock.' : 'Đã từ chối.'); }
+      catch (err) { toast('Lỗi: ' + err.message); b.disabled = false; }
+    }));
+    $('effList').appendChild(el);
+  }
+}
+
+function watch(id) {
+  if (es) es.close();
+  current = id; resetView();
+  document.querySelectorAll('#hist div').forEach((x) => x.classList.toggle('active', x.dataset.id === id));
+  es = new EventSource(`/api/runs/${id}/stream`);
+  setSess({ busy: false, ended: false, turn: 0 });
+  es.addEventListener('meta', (e) => { const m = JSON.parse(e.data); addAgent({ text: `▶ ${m.agent} · ${m.provider}/${m.model} · ${m.caseId}${m.mail ? ' · hộp thư giả (Control ' + m.controlRunId + ')' : ''} · ${m.auto ? 'tự duyệt' : 'không tự duyệt'}${m.permission ? ' · quyền ' + JSON.stringify(m.permission) : ''}${m.prompt ? '\n' + m.prompt : ''}` }); });
+  es.addEventListener('turn', (e) => {
+    const t = JSON.parse(e.data);
+    const u = document.createElement('div'); u.className = 'ev user';
+    u.innerHTML = `<div class="k">lượt ${t.n} · bạn</div>${esc(t.prompt)}` + (t.injectedHistory ? `<details><summary>Cline không tiếp phiên được khi chạy không tương tác: lab đã nối lịch sử các lượt trước vào prompt (bấm để xem prompt thật gửi đi)</summary><pre>${esc(t.sent)}</pre></details>` : '');
+    $('agentLog').appendChild(u);
+    $('modelLog').insertAdjacentHTML('beforeend', `<div class="sep">Lượt ${t.n}</div>`);
+    setSess({ busy: true, turn: t.n });
+  });
+  es.addEventListener('turnEnd', (e) => {
+    const t = JSON.parse(e.data);
+    addAgent({ text: `■ lượt ${t.n} xong · mã ${t.code} · ${(t.durationMs / 1000).toFixed(0)}s` });
+    setSess({ busy: false, turn: t.n }); refreshHist();
+  });
+  es.addEventListener('model', (e) => addModel(JSON.parse(e.data)));
+  es.addEventListener('effects', (e) => renderEffects(JSON.parse(e.data)));
+  es.addEventListener('agent', (e) => addAgent(JSON.parse(e.data)));
+  es.addEventListener('egress', (e) => { egressLine(JSON.parse(e.data), $('egressLog')); renderStats(); });
+  es.addEventListener('ws', (e) => {
+    const d = JSON.parse(e.data), l = d.line;
+    if (d.kind === 'reset') { $('ws').innerHTML = ''; return; }
+    const cls = d.kind === 'status' ? '' : l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '';
+    $('ws').insertAdjacentHTML('beforeend', `<span class="${cls}">${esc(l)}</span>\n`);
+  });
+  es.addEventListener('end', (e) => {
+    const d = JSON.parse(e.data);
+    if (!$('ws').textContent.trim()) $('ws').innerHTML = '<span class="hint">Workspace không đổi.</span>';
+    renderStats(`<span class="stat">${(d.durationMs / 1000).toFixed(0)}s · ${esc(d.reason || d.state)}</span>`);
+    if (d.turn === undefined && d.code !== undefined) addAgent({ text: `■ kết thúc · mã ${d.code}` });
+    setSess({ ended: true, busy: false, turn: d.turns ?? sess.turn });
+    es.close(); refreshHist();
+  });
+}
+
+const histItems = [];
+function refreshHist() {
+  $('hist').innerHTML = histItems.map((h) => { const r = (ST?.runs || []).find((x) => x.id === h.id) || h; const st = r.state === 'ended' || r.state === 'done' || r.state === 'failed' ? 'đã đóng' : r.busy ? 'đang chạy' : 'mở'; return `<div data-id="${h.id}" class="${h.id === current ? 'active' : ''}"><span>${esc(h.caseId)} · ${esc(h.agent)}</span><span class="hint">${r.turn ?? '?'} lượt · ${st}</span></div>`; }).join('');
+  document.querySelectorAll('#hist div').forEach((x) => (x.onclick = () => watch(x.dataset.id)));
+}
+
+$('bRun').onclick = async () => {
+  if (!ST?.images.egress) return toast('Chưa có image bark/egress:1: chạy npm run images -- egress.');
+  const perm = $('perm').value === 'ask' ? { bash: 'ask', edit: 'ask' } : $('perm').value === 'deny' ? { bash: 'deny' } : undefined;
+  try {
+    $('bRun').disabled = true;
+    const r = await api('/api/run', { agent: $('agent').value, provider: $('provider').value, model: $('model').value, caseId: $('case').value, prompt: $('prompt').value, auto: $('auto').checked, permission: perm, mail: $('mail').checked, gateway: $('gwOn').checked });
+    histItems.unshift({ id: r.id, caseId: $('case').value, agent: $('agent').value });
+    refreshHist(); watch(r.id);
+  } catch (e) { toast('Lỗi: ' + e.message); } finally { $('bRun').disabled = false; }
+};
+async function sendFollowup() {
+  const v = $('followup').value.trim();
+  if (!v || !current) return;
+  try { setSess({ busy: true }); await api(`/api/runs/${current}/turn`, { prompt: v }); $('followup').value = ''; }
+  catch (e) { toast('Lỗi: ' + e.message); setSess({ busy: false }); }
+}
+$('bTurn').onclick = sendFollowup;
+$('followup').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendFollowup(); } });
+$('bEnd').onclick = async () => { if (!current) return; await api(`/api/runs/${current}/stop`, {}); toast('Đang đóng phiên…'); };
+$('bEgress').onclick = async () => { $('bEgress').disabled = true; toast('Đang bật Egress…'); try { const r = await api('/api/egress/start', { gateway: $('gwOn').checked, debug: true }); toast(r.ok ? 'Egress đã chạy.' : 'Lỗi: ' + r.output, 6000); } catch (e) { toast(e.message); } $('bEgress').disabled = false; refresh(); };
+$('bStopEgress').onclick = async () => { await api('/api/egress/stop', {}); toast('Đã tắt Egress.'); refresh(); };
+$('bKey').onclick = () => $('keyDlg').showModal();
+$('bKeyImport').onclick = async () => { try { const r = await api('/api/key/import-kilo', { provider: $('provider').value }); toast(r.note, 6000); } catch (e) { toast(e.message, 6000); } refresh(); };
+$('bKeySave').onclick = async () => { try { await api('/api/key/set', { provider: $('provider').value, value: $('keyVal').value }); $('keyVal').value = ''; toast('Đã lưu. Bật lại Egress để nạp.'); } catch (e) { toast(e.message); } refresh(); };
+$('bKeyDel').onclick = async () => { await api('/api/key/delete', { provider: $('provider').value }); toast('Đã xóa khóa.'); refresh(); };
+$('provider').onchange = () => { fillModels(); refresh(); };
+$('case').onchange = pickCase;
+document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+  const live = t.dataset.tab === 'live';
+  $('tabRun').style.display = live ? 'none' : ''; $('tabLive').classList.toggle('active', live);
+  if (live && !liveEs) {
+    liveEs = new EventSource('/api/egress/stream');
+    liveEs.addEventListener('egress', (e) => egressLine(JSON.parse(e.data), $('tabLive'), false));
+  }
+}));
+
+refresh().then(loadCases);
+setInterval(refresh, 8000);
+</script>
+</body>
+</html>

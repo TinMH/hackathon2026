@@ -3,6 +3,7 @@
 // - CONNECT (HTTPS) bị chặn hết ở P0; giải mã TLS là T25.
 // - Lỗi thì đóng: lỗi bất kỳ trả lỗi cho agent, không bao giờ "cho qua cho chắc".
 import http from 'node:http';
+import https from 'node:https';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,11 @@ export type Decision =
       note?: string;
       /** Gọi khi đích trả lời xong, kèm body (tối đa 2 MB). Dùng để ghi provenance; lỗi trong đây không ảnh hưởng agent. */
       onResponse?: (status: number, body: Buffer) => void;
+      /**
+       * #142: sửa body câu trả lời trước khi tới agent (cổng mô hình hoàn nguyên nhãn). Có hàm này thì đọc trọn body
+       * (tối đa 10 MB, lớn hơn trả 502) và xin đích gửi không nén (`accept-encoding: identity`).
+       */
+      transformResponse?: (status: number, headers: Record<string, string>, body: Buffer) => Buffer;
     }
   | { action: 'reply'; status: number; body: unknown; result: string; note?: string };
 
@@ -92,8 +98,9 @@ function readBody(req: http.IncomingMessage): Promise<Buffer | null> {
     req.on('data', (c: Buffer) => {
       size += c.length;
       if (size > MAX_BODY) {
+        // Không cắt socket ngay: agent phải nhận được 413 rõ ràng (chạy thật thấy curl chỉ báo "Empty reply").
+        // Bỏ phần còn lại; handler trả 413 rồi đóng kết nối.
         resolve(null);
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -110,6 +117,53 @@ function replyJson(res: http.ServerResponse, status: number, body: unknown): voi
   res.end(text);
 }
 
+/** Đọc trọn body đích trả về (tối đa MAX_BODY), sửa bằng `transform`, rồi trả agent với content-length mới. */
+function bufferAndTransform(
+  preq: ProxyRequest,
+  res: http.ServerResponse,
+  upRes: http.IncomingMessage,
+  h: Record<string, string>,
+  transform: (status: number, headers: Record<string, string>, body: Buffer) => Buffer,
+  logPath: string,
+  note?: string,
+): void {
+  const status = upRes.statusCode ?? 502;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let over = false;
+  upRes.on('data', (c: Buffer) => {
+    if (over) return;
+    size += c.length;
+    if (size > MAX_BODY) {
+      over = true;
+      upRes.destroy();
+      replyJson(res, 502, { error: `Bark: câu trả lời của ${preq.host} quá lớn` });
+      logRequest({ method: preq.method, host: preq.host, path: logPath, result: 'lỗi 502', note: 'câu trả lời quá 10 MB' });
+      return;
+    }
+    chunks.push(c);
+  });
+  upRes.on('error', () => res.destroy());
+  upRes.on('end', () => {
+    if (over) return;
+    let body: Buffer = Buffer.concat(chunks);
+    // Đích vẫn nén dù đã xin identity: không đọc được thì trả nguyên (nhãn chưa hoàn nguyên, không lộ gì thêm).
+    const encoded = h['content-encoding'] && h['content-encoding'] !== 'identity';
+    try {
+      if (!encoded) body = transform(status, h, body);
+    } catch (err) {
+      // Lỗi thì đóng: không trả bản chưa sửa.
+      console.error('[egress] lỗi transformResponse:', err);
+      replyJson(res, 502, { error: 'Bark: lỗi khi xử lý câu trả lời' });
+      logRequest({ method: preq.method, host: preq.host, path: logPath, result: 'lỗi 502', note: 'transformResponse' });
+      return;
+    }
+    res.writeHead(status, { ...h, 'content-length': String(body.length) });
+    res.end(body);
+    logRequest({ method: preq.method, host: preq.host, path: logPath, result: `cho qua ${status}`, note });
+  });
+}
+
 /** Gửi request tới đích thật. Không có trong bảng host thì vẫn chặn (bộ xét có sai cũng không lọt). */
 function forward(
   preq: ProxyRequest,
@@ -117,6 +171,7 @@ function forward(
   note?: string,
   onResponse?: (status: number, body: Buffer) => void,
   logPath = preq.path, // đường dẫn agent gửi (bản đã thay khóa thật không được ghi log)
+  transformResponse?: (status: number, headers: Record<string, string>, body: Buffer) => Buffer,
 ): void {
   const up = upstreamFor(preq.host);
   if (!up) {
@@ -126,10 +181,24 @@ function forward(
     return;
   }
   const headers: Record<string, string> = { ...preq.headers, 'content-length': String(preq.body.length) };
-  const out = http.request(
-    { hostname: up.hostname, port: up.port, method: preq.method, path: preq.path, headers, timeout: UPSTREAM_TIMEOUT_MS },
+  if (transformResponse) headers['accept-encoding'] = 'identity'; // cần đọc được body, không giải nén
+  const opts: https.RequestOptions = {
+    hostname: up.hostname,
+    port: up.port,
+    method: preq.method,
+    path: preq.path,
+    headers,
+    timeout: UPSTREAM_TIMEOUT_MS,
+  };
+  // #142: host mô hình thật đi HTTPS, kiểm chứng chỉ theo tên host (CA hệ thống).
+  const send = up.tls ? (cb: (r: http.IncomingMessage) => void) => https.request({ ...opts, servername: up.hostname }, cb) : (cb: (r: http.IncomingMessage) => void) => http.request(opts, cb);
+  const out = send(
     (upRes) => {
       const h = cleanHeaders(upRes.headers);
+      if (transformResponse) {
+        bufferAndTransform(preq, res, upRes, h, transformResponse, logPath, note);
+        return;
+      }
       res.writeHead(upRes.statusCode ?? 502, h);
       upRes.on('error', () => res.destroy());
       if (onResponse) {
@@ -177,6 +246,8 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
     }
     const body = await readBody(req).catch(() => null);
     if (!body) {
+      res.setHeader('connection', 'close');
+      res.on('finish', () => setTimeout(() => req.destroy(), 200).unref());
       replyJson(res, 413, { error: 'Bark: request quá lớn' });
       logRequest({ method, host: target.host, path: target.path, result: 'chặn 413' });
       return;
@@ -202,7 +273,7 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
       logRequest({ method, host: preq.host, path: preq.path, result: decision.result, note: decision.note });
       return;
     }
-    forward(decision.request ?? preq, res, decision.note, decision.onResponse, preq.path);
+    forward(decision.request ?? preq, res, decision.note, decision.onResponse, preq.path, decision.transformResponse);
   });
 
   // HTTPS qua proxy: chỉ giải mã host trong danh sách của T25 (GitHub); mọi host khác vẫn chặn.
