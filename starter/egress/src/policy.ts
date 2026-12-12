@@ -288,6 +288,11 @@ export const inspectWithPolicy: Inspector = async (req) => {
   if (modelGatewayEnabled() && isModelHost(req.host) && req.method === 'POST' && req.path.startsWith('/v1/messages')) {
     return inspectModelRequest(req);
   }
+  if (modelGatewayEnabled() && isModelHost(req.host)) {
+    // Request phụ của client mô hình (Claude Code gọi /api/claude_code/settings, policy_limits...): không gửi đi,
+    // trả 404 tại chỗ và KHÔNG tạo effect, để mỗi lần chạy agent không sinh cảnh báo đỏ giả trên UI.
+    return { action: 'reply', status: 404, body: { error: 'Bark: cổng mô hình chỉ chuyển /v1/messages' }, result: 'bỏ qua 404', note: 'cổng mô hình' };
+  }
   const leaks = await findLeaks(req); // T24: khóa đi sai host
   const c = contextOf(req, { secretLeak: leaks.length > 0 });
   const v = classify(c);

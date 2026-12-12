@@ -126,3 +126,17 @@ test('restoreResponse hoàn nguyên JSON và SSE, bỏ qua loại khác', () => 
   const bin = Buffer.from(label);
   assert.equal(restoreResponse(bin, 'application/octet-stream'), bin);
 });
+
+test('tool_use cũ gửi lại có giá trị thật trong input: che lại, giữ cấu trúc', () => {
+  const body = {
+    messages: [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name: 'transfer', input: { to: 'STK 1903456789012', note: 'gọi 0987654321', n: 5 } }] },
+    ],
+  };
+  const out = transformMessagesRequest(body).body as { messages: { content: { input: { to: string; note: string; n: number } }[] }[] };
+  const input = out.messages[0].content[0].input;
+  assert.doesNotMatch(JSON.stringify(input), /1903456789012|0987654321/);
+  assert.match(input.note, /⟦SĐT_\d+⟧/);
+  assert.equal(input.n, 5);
+  assert.equal(body.messages[0].content[0].input.note, 'gọi 0987654321');
+});

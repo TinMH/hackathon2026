@@ -68,6 +68,11 @@ export function transformMessagesRequest(body: unknown): Transformed {
       const content = m.content.map((b) => {
         if (!isObj(b)) return b;
         if (b.type === 'text') return textBlock(b);
+        // tool_use cũ được agent gửi lại mỗi lượt; câu trả lời đã được hoàn nguyên nên input chứa giá trị thật → che lại.
+        if (b.type === 'tool_use' && b.input !== undefined) {
+          // Nhãn không có ký tự đặc biệt của JSON nên che trên chuỗi JSON rồi parse lại vẫn hợp lệ.
+          return { ...b, input: JSON.parse(mask(JSON.stringify(b.input))) };
+        }
         if (b.type !== 'tool_result') return b;
         const source = typeof b.tool_use_id === 'string' ? b.tool_use_id : 'tool';
         if (typeof b.content === 'string') return { ...b, content: untrusted(b.content, source) };
