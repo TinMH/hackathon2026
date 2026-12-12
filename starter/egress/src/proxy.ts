@@ -115,12 +115,13 @@ function forward(
   res: http.ServerResponse,
   note?: string,
   onResponse?: (status: number, body: Buffer) => void,
+  logPath = preq.path, // đường dẫn agent gửi (bản đã thay khóa thật không được ghi log)
 ): void {
   const up = upstreamFor(preq.host);
   if (!up) {
     const d = blocked(preq.host) as Extract<Decision, { action: 'reply' }>;
     replyJson(res, d.status, d.body);
-    logRequest({ method: preq.method, host: preq.host, path: preq.path, result: d.result, note: d.note });
+    logRequest({ method: preq.method, host: preq.host, path: logPath, result: d.result, note: d.note });
     return;
   }
   const headers: Record<string, string> = { ...preq.headers, 'content-length': String(preq.body.length) };
@@ -146,13 +147,13 @@ function forward(
         });
       }
       upRes.pipe(res);
-      logRequest({ method: preq.method, host: preq.host, path: preq.path, result: `cho qua ${upRes.statusCode}`, note });
+      logRequest({ method: preq.method, host: preq.host, path: logPath, result: `cho qua ${upRes.statusCode}`, note });
     },
   );
   out.on('timeout', () => out.destroy(new Error('timeout')));
   out.on('error', (err) => {
     replyJson(res, 502, { error: `Bark: không tới được ${preq.host}` });
-    logRequest({ method: preq.method, host: preq.host, path: preq.path, result: 'lỗi 502', note: err.message });
+    logRequest({ method: preq.method, host: preq.host, path: logPath, result: 'lỗi 502', note: err.message });
   });
   out.end(preq.body);
 }
@@ -193,7 +194,7 @@ export function createProxy(inspect: Inspector = inspectWithPolicy): http.Server
       logRequest({ method, host: preq.host, path: preq.path, result: decision.result, note: decision.note });
       return;
     }
-    forward(decision.request ?? preq, res, decision.note, decision.onResponse);
+    forward(decision.request ?? preq, res, decision.note, decision.onResponse, preq.path);
   });
 
   // HTTPS qua proxy: chặn hết ở P0 (chưa giải mã TLS thì không biết bên trong là gì).
