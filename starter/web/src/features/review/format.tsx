@@ -1,11 +1,14 @@
 import { Fragment } from 'react';
 import type { RunProfile } from '@bark/shared';
+import i18n from '@/i18n';
 
-export function pronounForProfile(profile?: RunProfile): {
-  lower: 'bạn' | 'chị';
-  cap: 'Bạn' | 'Chị';
-} {
-  return profile === 'dev' ? { lower: 'bạn', cap: 'Bạn' } : { lower: 'chị', cap: 'Chị' };
+/** Đại từ xưng hô theo hồ sơ (tiếng Việt: chị/bạn); gọi lúc render để theo ngôn ngữ hiện tại. */
+export function pronounForProfile(profile?: RunProfile): { lower: string; cap: string } {
+  const key = profile === 'dev' ? 'dev' : 'office';
+  return {
+    lower: i18n.t(`review:pronoun.${key}.lower`),
+    cap: i18n.t(`review:pronoun.${key}.cap`),
+  };
 }
 
 export type TextSegment = { text: string; code: boolean };

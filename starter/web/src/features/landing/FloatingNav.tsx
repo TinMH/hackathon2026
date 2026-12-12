@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import { Menu, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { LanguageToggle } from '@/features/i18n/LanguageToggle';
 
 const SECTIONS = [
-  { href: '#cau-tao', num: '00', label: 'Cấu tạo tháo rời' },
-  { href: '#mat-cat', num: '01', label: 'Mặt cắt A–A' },
-  { href: '#kiem-chung', num: '02', label: 'Kiểm chứng' },
-  { href: '#hoi-dap', num: '03', label: 'Hỏi đáp' },
-];
+  { href: '#cau-tao', num: '00', key: 'teardown' },
+  { href: '#mat-cat', num: '01', key: 'cutaway' },
+  { href: '#kiem-chung', num: '02', key: 'proof' },
+  { href: '#hoi-dap', num: '03', key: 'faq' },
+] as const;
 
 export function BarkMark({ className }: { className?: string }) {
   return (
@@ -19,6 +21,7 @@ export function BarkMark({ className }: { className?: string }) {
 }
 
 export function FloatingNav() {
+  const { t } = useTranslation('landing');
   const [open, setOpen] = useState(false);
   return (
     <div className="fixed top-4 left-1/2 z-40 -translate-x-1/2">
@@ -31,21 +34,22 @@ export function FloatingNav() {
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          aria-label={open ? 'Đóng mục lục' : 'Mở mục lục'}
+          aria-label={open ? t('nav.closeToc') : t('nav.openToc')}
           className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-draft-ink hover:bg-draft-bg"
         >
-          <span className="hidden sm:inline">Mục lục</span>
+          <span className="hidden sm:inline">{t('nav.toc')}</span>
           {open ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
         </button>
+        <LanguageToggle className="rounded-xl px-2.5 text-draft-ink hover:bg-draft-bg hover:text-draft-ink" />
         <Link to="/chat" className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-draft-ink hover:bg-draft-bg">
           <MessageSquare className="size-3.5" />
-          Chat
+          {t('nav.chat')}
         </Link>
         <Link
           to="/runs"
           className="rounded-xl bg-draft-orange px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white transition-colors hover:bg-draft-orange-hover"
         >
-          Mở Bàn khóa
+          {t('nav.openRuns')}
         </Link>
       </nav>
       {open && (
@@ -59,14 +63,15 @@ export function FloatingNav() {
             >
               <span>
                 <span className="mr-2 text-draft-subtle">{s.num}</span>
-                {s.label}
+                {t(`nav.sections.${s.key}`)}
               </span>
               <span className="text-draft-subtle">→</span>
             </a>
           ))}
           <Link to="/chat" className="flex justify-between rounded-xl px-3 py-2 text-draft-ink hover:bg-draft-bg">
             <span>
-              <span className="mr-2 text-draft-subtle">04</span>Chat qua cổng Bark
+              <span className="mr-2 text-draft-subtle">04</span>
+              {t('nav.chatGateway')}
             </span>
             <span className="text-draft-orange">▶</span>
           </Link>

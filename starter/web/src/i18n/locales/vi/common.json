@@ -1,0 +1,13 @@
+{
+  "nav": { "home": "Trang chủ", "runs": "Danh sách phiên", "chat": "Chat" },
+  "language": { "label": "Ngôn ngữ", "switchTo": "Chuyển sang tiếng Anh", "short": "EN" },
+  "notFound": {
+    "title": "Không tìm thấy trang",
+    "description": "Đường dẫn bạn vừa mở không tồn tại hoặc đã bị thay đổi.",
+    "home": "Về trang chủ"
+  },
+  "routeError": {
+    "title": "Đã xảy ra lỗi không mong muốn",
+    "description": "Trang vừa gặp sự cố khi hiển thị. Bạn có thể quay về trang chủ và thử lại."
+  }
+}

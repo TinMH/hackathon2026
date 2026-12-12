@@ -1,19 +1,22 @@
 // Khung chung (header + nav). HOT FILE: chỉ owner FE sửa; thêm link nav bằng 1 dòng trong NAV.
 import { NavLink, Outlet, useLocation } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import { Toaster } from '@/components/ui/sonner';
+import { LanguageToggle } from '@/features/i18n/LanguageToggle';
 import { cn } from '@/lib/utils';
 
 const NAV = [
-  { to: '/', label: 'Trang chủ' },
-  { to: '/runs', label: 'Danh sách phiên' },
-  { to: '/chat', label: 'Chat' },
-];
+  { to: '/', key: 'nav.home' },
+  { to: '/runs', key: 'nav.runs' },
+  { to: '/chat', key: 'nav.chat' },
+] as const;
 
 // Trang giới thiệu và trang chat tự vẽ toàn màn hình, không dùng header chung.
 const FULL_BLEED = new Set(['/', '/chat']);
 
 export function AppShell() {
   const { pathname } = useLocation();
+  const { t } = useTranslation();
   if (FULL_BLEED.has(pathname)) {
     return (
       <>
@@ -40,10 +43,11 @@ export function AppShell() {
                   )
                 }
               >
-                {n.label}
+                {t(n.key)}
               </NavLink>
             ))}
           </nav>
+          <LanguageToggle className="ml-auto" />
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8">

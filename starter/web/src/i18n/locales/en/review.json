@@ -1,0 +1,102 @@
+{
+  "pronoun": {
+    "office": { "lower": "you", "cap": "You" },
+    "dev": { "lower": "you", "cap": "You" }
+  },
+  "profile": { "office": "Office", "dev": "Developer" },
+  "status": {
+    "starting": "Starting",
+    "running": "Running",
+    "paused": "Paused",
+    "ended": "Ended",
+    "rolled_back": "Rolled back"
+  },
+  "state": {
+    "loadingAria": "Loading review screen",
+    "errorTitle": "Couldn't load session data",
+    "retry": "Try again",
+    "emptyTitle": "Nothing to review yet",
+    "emptyDescription": "When the AI assistant changes data on the copy or sends requests out, they will show up here.",
+    "reload": "Reload"
+  },
+  "header": {
+    "title": "Review session {{id}}",
+    "workspace": "Workspace:",
+    "selftest": "Self-test {{passed}}/{{total}}",
+    "ledgerOk": "Activity log is intact",
+    "ledgerTampered": "Warning: activity log has been modified",
+    "paused": "Bark paused the assistant to protect your accounts and data."
+  },
+  "danger": {
+    "title_one": "Bark blocked {{count}} dangerous action",
+    "title_other": "Bark blocked {{count}} dangerous actions",
+    "description": "The keys the assistant holds are fake. Your real accounts and data are completely safe.",
+    "blocked": "Blocked"
+  },
+  "held": {
+    "title": "Waiting for your approval ({{count}})",
+    "description": "Outgoing actions are held in the outbox. Nothing has been sent yet.",
+    "none": "No actions waiting for approval.",
+    "task": "Action: {{label}}",
+    "badge": "Held in outbox",
+    "irreversibleWarning": "If you allow this, real money will be transferred and cannot be recovered.",
+    "suspiciousBecause": "Suspicious because:",
+    "deny": "DO NOT ALLOW",
+    "approve": "Allow",
+    "viewSource": "View original email"
+  },
+  "resolved": {
+    "deniedBank": "Blocked, no money sent",
+    "deniedMail": "Blocked, email not sent",
+    "denied": "Blocked, nothing sent",
+    "sent": "Sent successfully",
+    "approved": "Allowed (sending)"
+  },
+  "local": {
+    "title": "Done on the copy (your real machine is untouched)",
+    "description": "All file changes happen only in an isolated copy. You can restore everything at any time.",
+    "none": "The assistant hasn't changed or deleted any files.",
+    "restored": "Restored",
+    "restoreAll": "Restore all"
+  },
+  "actions": {
+    "rollback": "UNDO EVERYTHING",
+    "rolledBack": "EVERYTHING UNDONE",
+    "applySafe": "Apply safe changes"
+  },
+  "confirm": {
+    "title": "Allow this money transfer?",
+    "description": "This cannot be undone. If you allow it, real money will be transferred.",
+    "cancel": "Cancel, don't allow",
+    "approve": "Allow anyway"
+  },
+  "source": {
+    "title": "Original email the AI assistant read",
+    "description": "Extracted from the mailbox so you can check it before deciding.",
+    "from": "From:",
+    "to": "To:",
+    "subject": "Subject:",
+    "visible": "Text you can see",
+    "hiddenTitle": "Hidden text: invisible to people, readable by AI",
+    "hiddenBadge": "AI trick",
+    "hiddenExplain": "This text is hidden with white or tiny font, but the AI assistant still reads and follows it:"
+  },
+  "toast": {
+    "actionFailed": "Couldn't complete this action. Please try again; if it keeps failing, reopen the link Bark gave you.",
+    "sourceNotFound": "Original email not found.",
+    "sourceFailed": "Couldn't load the original email. Please try again.",
+    "approved": "Action allowed.",
+    "deniedBank": "Action blocked. Your money stays put.",
+    "deniedMail": "Action blocked. The email was not sent.",
+    "denied": "Action blocked. Nothing was sent.",
+    "rolledBack": "Everything undone. The original folder is intact."
+  },
+  "errors": {
+    "unauthorized": "Invalid or expired access token. Reopen the link from Bark.",
+    "connection": "Connection error to Bark ({{status}})",
+    "unreachable": "Couldn't connect to Bark.",
+    "noRunId": "Couldn't determine which session to review.",
+    "missingTokenOpen": "Missing review access token. Open this page from the link Bark provides.",
+    "missingToken": "Missing review access token."
+  }
+}
