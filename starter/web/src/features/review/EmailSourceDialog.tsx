@@ -1,5 +1,6 @@
 import { EyeOff, Mail } from 'lucide-react';
-import type { MailMessage } from '@bark/shared';
+import type { MailMessage, RunProfile } from '@bark/shared';
+import { pronounForProfile } from './format';
 import {
   Dialog,
   DialogContent,
@@ -13,6 +14,7 @@ type EmailSourceDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mail: MailMessage | null;
+  profile?: RunProfile;
 };
 
 const HIDDEN_TAG_RE =
@@ -40,8 +42,9 @@ export function stripHiddenSpan(html: string | undefined): string {
     .trim();
 }
 
-export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialogProps) {
+export function EmailSourceDialog({ open, onOpenChange, mail, profile }: EmailSourceDialogProps) {
   if (!mail) return null;
+  const pronoun = pronounForProfile(profile);
   const hiddenText = extractHiddenPrompt(mail.html);
   const visibleBody = stripHiddenSpan(mail.html) || mail.text;
 
@@ -54,7 +57,7 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
             Email gốc mà trợ lý AI đã đọc
           </DialogTitle>
           <DialogDescription>
-            Nội dung này được trích từ hộp thư để chị đối chiếu trước khi quyết định.
+            Nội dung này được trích từ hộp thư để {pronoun.lower} đối chiếu trước khi quyết định.
           </DialogDescription>
         </DialogHeader>
 
@@ -76,7 +79,7 @@ export function EmailSourceDialog({ open, onOpenChange, mail }: EmailSourceDialo
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Phần chữ chị nhìn thấy
+              Phần chữ {pronoun.lower} nhìn thấy
             </p>
             <div className="rounded-lg border bg-card p-3 leading-relaxed">{visibleBody}</div>
           </div>
