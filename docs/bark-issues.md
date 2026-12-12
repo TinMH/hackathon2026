@@ -13,7 +13,7 @@ Mọi task trong [bark-tasks.md](bark-tasks.md) đã thành issue trên [TinMH/h
 |---|---|---|---|---|---|
 | **A** | mạnh, ít quota | **Lead** + core sandbox | T40 → T42 → T44 | duyệt PR `review:manh`, merge | — |
 | **B** | mạnh, ít quota | Hợp đồng + core Egress (đường găng) | ⚡ T00 → T20 → T23 → T24 | T24b (từ giờ 7); trước đó duyệt PR | — |
-| **C** | thường, nhiều quota | API Control, màn hình duyệt, slide, video | T30 → T32 → T45 | T31 → T33 | T51 → T50 → T53 |
+| **C** | thường, nhiều quota | API Control, màn hình duyệt, slide | T30 → T32 → T45 | T31 → T33 | T51 |
 | **D** | thường, nhiều quota | Image, tự kiểm, mock, dữ liệu, luật lừa đảo, kịch bản | T01 → T41 → T43 → T22 | T10 → T11 → T13 → T16 | T12 → T21 → T52 |
 
 Sau CP2: A làm T47; B làm T25 → T26; C làm T34; D làm T46, T15, T17. P1b chỉ A, B làm, và chỉ khi còn quota.
@@ -112,8 +112,8 @@ Merge hết bốn issue trên thì cả đội ráp **#23 I1** (vai từng ngư�
 | Thứ tự | Issue | Task | Ưu tiên | Mốc | Trừ hao | Cần | Duyệt |
 |---|---|---|---|---|---|---|---|
 | 24 | [#25](https://github.com/TinMH/hackathon2026/issues/25) | **T51** Slide và bảng số liệu | P0 | CP5 | 2.5 giờ | — |  |
-| 25 | [#24](https://github.com/TinMH/hackathon2026/issues/24) | **T50** Video dự phòng bản 1 | P0 | CP3 | 1 giờ | [#23](https://github.com/TinMH/hackathon2026/issues/23) I1 |  |
-| 27 | [#27](https://github.com/TinMH/hackathon2026/issues/27) | **T53** Video bản cuối | P0 | CP5 | 1.5 giờ | [#24](https://github.com/TinMH/hackathon2026/issues/24) T50 |  |
+| 25 | [#24](https://github.com/TinMH/hackathon2026/issues/24) | ~~**T50** Video dự phòng bản 1~~ (bỏ: không quay video) | — | CP3 | 1 giờ | [#23](https://github.com/TinMH/hackathon2026/issues/23) I1 |  |
+| 27 | [#27](https://github.com/TinMH/hackathon2026/issues/27) | ~~**T53** Video bản cuối~~ (bỏ: không quay video) | — | CP5 | 1.5 giờ | [#24](https://github.com/TinMH/hackathon2026/issues/24) T50 |  |
 
 ### Làn D1 · model thường, nhiều quota
 
@@ -181,9 +181,9 @@ Merge hết bốn issue trên thì cả đội ráp **#23 I1** (vai từng ngư�
 | 22 | [#22](https://github.com/TinMH/hackathon2026/issues/22) | T13 Dữ liệu demo trông thật và demo:reset | P0 | 2 | D | thường | CP2 |
 | 23 | [#23](https://github.com/TinMH/hackathon2026/issues/23) | I1 Ráp kịch bản cô Lan (cả đội) | P0 | 2 | A | mạnh | CP2 |
 | 24 | [#25](https://github.com/TinMH/hackathon2026/issues/25) | T51 Slide và bảng số liệu | P0 | 4 | C | thường | CP5 |
-| 25 | [#24](https://github.com/TinMH/hackathon2026/issues/24) | T50 Video dự phòng bản 1 | P0 | 3 | C | thường | CP3 |
+| 25 | [#24](https://github.com/TinMH/hackathon2026/issues/24) | ~~T50 Video dự phòng bản 1~~ (bỏ) | — | 3 | C | thường | CP3 |
 | 26 | [#26](https://github.com/TinMH/hackathon2026/issues/26) | T52 README và kiểm cài trên máy khác | P0 | 4 | D | thường | CP5 |
-| 27 | [#27](https://github.com/TinMH/hackathon2026/issues/27) | T53 Video bản cuối | P0 | 4 | C | thường | CP5 |
+| 27 | [#27](https://github.com/TinMH/hackathon2026/issues/27) | ~~T53 Video bản cuối~~ (bỏ) | — | 4 | C | thường | CP5 |
 | 28 | [#28](https://github.com/TinMH/hackathon2026/issues/28) | T54 Tập pitch 3 lần | P0 | 4 | C | thường | CP5 |
 | 29 | [#29](https://github.com/TinMH/hackathon2026/issues/29) | T25 Giải mã TLS có chọn lọc, CA theo phiên | P1a | 3 | B | mạnh | CP3 |
 | 30 | [#30](https://github.com/TinMH/hackathon2026/issues/30) | T26 Luật GitHub: tạo repo đi vào outbox | P1a | 3 | B | mạnh | CP3 |

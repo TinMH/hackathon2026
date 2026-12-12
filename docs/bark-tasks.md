@@ -46,7 +46,7 @@ B (mạnh)  1 [T00]─[T20 lõi Egress   ][T23 outbox + policy][T24 khóa giả]
           2 (duyệt PR review:manh)                   [T24b gửi lại]
 C (thường)1 [T30 API Control      ][T32 API Egress + SSE][T45 sandbox]
           2 [T31 màn hình duyệt (dữ liệu mẫu)][T33 nối API thật]  [I1]─[T34 thử người dùng]
-          3 [T51 khung slide, lời thoại ......................]  [T50 video 1]
+          3 [T51 khung slide, lời thoại ......................]
 D (thường)1 [T01][T41 image office][T43 tự kiểm][T22 image Egress]  [I1]─[T46 image dev]
           2 [T10 bank][T11 mail+evil][T13 dữ liệu + reset][T16 github-lite]
           3 [T12 luật lừa đảo][T21 agent cô Lan]     [I1]─[T52 README][T15 s1ngularity][T17 đo]
@@ -60,7 +60,7 @@ D (thường)1 [T01][T41 image office][T43 tự kiểm][T22 image Egress]  [I1]�
 |---|---|---|---|
 | A | mạnh | 8 giờ + duyệt, merge | 8 giờ |
 | B | mạnh | 11,5 giờ + duyệt | 9,5 giờ (đường găng) |
-| C | thường | 13,5 giờ code + 7 giờ slide, video | 7,5 giờ |
+| C | thường | 13,5 giờ code + 7 giờ slide | 7,5 giờ |
 | D | thường | 17,5 giờ | 6,5 giờ |
 
 ## 3. Hợp đồng (T00 chép nguyên phần này)
