@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ApiError } from './api';
 import { EmailSourceDialog } from './EmailSourceDialog';
 
 export type ReviewViewProps = {
@@ -131,9 +132,13 @@ export function ReviewView({
     try {
       await fn();
     } catch (err) {
-      // Giữ lỗi gốc cho developer trong console; người dùng chỉ thấy thông báo dễ hiểu.
+      // Giữ lỗi gốc cho developer trong console; hiện thông điệp 4xx/503 từ server nếu có.
       console.error('[review] thao tác thất bại:', err);
-      toast.error('Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.');
+      if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
+        toast.error(err.message);
+      } else {
+        toast.error('Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -151,7 +156,11 @@ export function ReviewView({
       }
     } catch (err) {
       console.error('[review] không tải được email gốc:', err);
-      toast.error('Không tải được email gốc. Vui lòng thử lại.');
+      if (err instanceof ApiError && ((err.status >= 400 && err.status < 500) || err.status === 503)) {
+        toast.error(err.message);
+      } else {
+        toast.error('Không tải được email gốc. Vui lòng thử lại.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -369,12 +378,12 @@ export function ReviewView({
             Đã làm trên bản sao (máy thật chưa bị đụng tới)
           </CardTitle>
           <CardDescription>
-            Mọi thay đổi tệp chỉ diễn ra trong bản sao tách biệt. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
+            Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. Chị có thể lấy lại nguyên vẹn bất cứ lúc nào.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {localEffects.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Trợ lý chưa sửa hoặc xóa tệp nào.</p>
+            <p className="text-sm text-muted-foreground">Trợ lý chưa sửa hoặc xóa file nào.</p>
           ) : (
             localEffects.map((effect) => (
               <div

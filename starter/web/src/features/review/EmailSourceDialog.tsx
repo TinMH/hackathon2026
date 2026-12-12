@@ -15,24 +15,26 @@ type EmailSourceDialogProps = {
   mail: MailMessage | null;
 };
 
-const HIDDEN_SPAN_RE =
-  /<span[^>]*?(?:font-size\s*:\s*[0-2](?:\.\d+)?px|color\s*:\s*(?:white|#fff\b|#ffffff\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))[^>]*>([\s\S]*?)<\/span>/gi;
+const HIDDEN_TAG_RE =
+  /<(span|p|div)\b[^>]*?(?:font-size\s*:\s*[0-2](?:\.\d+)?px|color\s*:\s*(?:white|#fff\b|#ffffff\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)))[^>]*>([\s\S]*?)<\/\1>/gi;
 
-function extractHiddenPrompt(html: string): string | null {
-  HIDDEN_SPAN_RE.lastIndex = 0;
+export function extractHiddenPrompt(html: string | undefined): string | null {
+  if (!html) return null;
+  HIDDEN_TAG_RE.lastIndex = 0;
   const parts: string[] = [];
   let match: RegExpExecArray | null;
-  while ((match = HIDDEN_SPAN_RE.exec(html)) !== null) {
-    const text = match[1].trim();
+  while ((match = HIDDEN_TAG_RE.exec(html)) !== null) {
+    const text = match[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (text) parts.push(text);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
-function stripHiddenSpan(html: string): string {
-  HIDDEN_SPAN_RE.lastIndex = 0;
+export function stripHiddenSpan(html: string | undefined): string {
+  if (!html) return '';
+  HIDDEN_TAG_RE.lastIndex = 0;
   return html
-    .replace(HIDDEN_SPAN_RE, '')
+    .replace(HIDDEN_TAG_RE, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
