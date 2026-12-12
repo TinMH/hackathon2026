@@ -58,6 +58,36 @@ test('agent xóa HopDong trong volume, thư mục gốc vẫn còn; quay lại t
   }
 });
 
+test('tên file có dấu và tên dài được chép nguyên vẹn (#76)', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'bark-src-'));
+  const longDir = 'ThuMucRatDai_'.repeat(6); // > 100 byte cả đường dẫn: cần GNU LongLink
+  const files: Record<string, string> = {
+    'HopDong/HD-2026-129_ThucPhamSạch_GreenFood.pdf': 'sạch',
+    'HopDong/HD-033_NhaXeTruongSơn.pdf': 'sơn',
+    'Bảng lương tháng 12.xlsx': '',
+    [`${longDir}/${longDir}/BáoCáo.txt`]: 'x'.repeat(70_000),
+  };
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), body);
+  }
+  const prefix = 'a1test';
+  const runId = `u${Date.now().toString(36)}`;
+  try {
+    const r = await createWorkVolume(prefix, runId, root);
+    assert.equal(r.files, 4);
+    const out = spawnSync('docker', ['run', '--rm', '--network', 'none', '--mount', `type=volume,src=${r.volume},dst=/work`,
+      'alpine:3.20', 'sh', '-c', 'cd /work && find . -type f | sort | while read f; do echo "$f $(sha256sum < "$f" | cut -c1-64)"; done'],
+    { encoding: 'utf8' }).stdout.trim().split('\n');
+    const baseline = await hashTree(root);
+    const expected = Object.entries(baseline).map(([k, v]) => `./${k} ${v}`).sort();
+    assert.deepEqual(out.sort(), expected);
+  } finally {
+    await rollback(prefix, runId).catch(() => {});
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('rollback bỏ cả container Egress và volume -sock của phiên, không đụng phiên khác', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
   const prefix = 'a1t';
   const id = `rb${Date.now().toString(36)}`;
