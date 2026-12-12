@@ -131,7 +131,9 @@ export function ReviewView({
     try {
       await fn();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Có lỗi xảy ra, vui lòng thử lại.');
+      // Giữ lỗi gốc cho developer trong console; người dùng chỉ thấy thông báo dễ hiểu.
+      console.error('[review] thao tác thất bại:', err);
+      toast.error('Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.');
     } finally {
       setBusyId(null);
     }
@@ -148,7 +150,8 @@ export function ReviewView({
         toast.error('Không tìm thấy nội dung email gốc.');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không tải được email gốc.');
+      console.error('[review] không tải được email gốc:', err);
+      toast.error('Không tải được email gốc. Vui lòng thử lại.');
     } finally {
       setBusyId(null);
     }
@@ -159,7 +162,7 @@ export function ReviewView({
       {/* Header tổng quan phiên */}
       <Card>
         <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-2xl font-semibold tracking-tight">
                 Duyệt phiên {run.id}
@@ -169,8 +172,11 @@ export function ReviewView({
                 {STATUS_LABELS[run.status]}
               </Badge>
             </div>
-            <CardDescription className="break-all">
-              Thư mục làm việc: <span className="font-mono text-foreground">{run.workspace}</span>
+            <CardDescription className="flex min-w-0 items-center gap-1">
+              <span className="shrink-0">Thư mục làm việc:</span>
+              <span className="min-w-0 truncate font-mono text-foreground" title={run.workspace}>
+                {run.workspace}
+              </span>
             </CardDescription>
           </div>
 
