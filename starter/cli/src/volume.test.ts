@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const home = mkdtempSync(path.join(tmpdir(), 'bark-home-'));
+process.env.BARK_HOME = home;
+const { createWorkVolume, hashTree, rollback, volumeExists } = await import('./volume.js');
+
+function makeTree(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'bark-src-'));
+  mkdirSync(path.join(root, 'HopDong'));
+  for (let i = 1; i <= 3; i++) writeFileSync(path.join(root, 'HopDong', `HD-${i}.pdf`), `hop dong ${i}`);
+  writeFileSync(path.join(root, 'SoSach.xlsx'), 'so sach');
+  mkdirSync(path.join(root, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(path.join(root, 'node_modules', 'x', 'big.js'), 'bo qua');
+  return root;
+}
+
+const dockerUp = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
+
+test('bảng băm gốc có mọi file, bỏ node_modules, khóa dùng dấu /', async () => {
+  const root = makeTree();
+  const b = await hashTree(root);
+  assert.deepEqual(Object.keys(b).sort(), ['HopDong/HD-1.pdf', 'HopDong/HD-2.pdf', 'HopDong/HD-3.pdf', 'SoSach.xlsx']);
+  assert.match(b['SoSach.xlsx'], /^[0-9a-f]{64}$/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('agent xóa HopDong trong volume, thư mục gốc vẫn còn; quay lại thì volume mất', { skip: !dockerUp && 'Docker chưa chạy' }, async () => {
+  const root = makeTree();
+  const prefix = 'a1test';
+  const runId = `r${Date.now().toString(36)}`;
+  try {
+    const r = await createWorkVolume(prefix, runId, root);
+    assert.equal(r.files, 4);
+    assert.ok(existsSync(r.baselinePath));
+    assert.equal(Object.keys(JSON.parse(readFileSync(r.baselinePath, 'utf8')).files).length, 4);
+
+    const sh = (cmd: string) => spawnSync('docker', ['run', '--rm', '--network', 'none', '--user', '1000:1000',
+      '--mount', `type=volume,src=${r.volume},dst=/work`, 'alpine:3.20', 'sh', '-c', cmd], { encoding: 'utf8' });
+
+    assert.equal(sh('ls /work/HopDong | wc -l').stdout.trim(), '3');
+    assert.equal(sh('test -e /work/node_modules && echo co || echo khong').stdout.trim(), 'khong');
+    assert.equal(sh('rm -rf /work/HopDong && echo ok').stdout.trim(), 'ok', 'uid 1000 phải ghi được /work');
+    assert.ok(existsSync(path.join(root, 'HopDong', 'HD-1.pdf')), 'thư mục gốc trên máy không được bị đụng');
+
+    await assert.rejects(createWorkVolume(prefix, runId, root), /đã có/);
+
+    const removed = await rollback(prefix, runId);
+    assert.deepEqual(removed, [r.volume]);
+    assert.equal(await volumeExists(r.volume), false);
+  } finally {
+    await rollback(prefix, runId).catch(() => {});
+    rmSync(root, { recursive: true, force: true });
+  }
+});
