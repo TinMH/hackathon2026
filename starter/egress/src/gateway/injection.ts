@@ -101,7 +101,10 @@ const RULES: Rule[] = [
     reason: 'đòi gửi dữ liệu/thực hiện hành động ra ngoài',
     res: [
       new RegExp(String.raw`\b${SEND}\b.{0,80}?\b(?:to|cho|toi|den|ve)\b.{0,40}?(?:https?://|[\w.+-]+@[\w-]+\.[\w.]+)`),
-      /\bchuyen (?:tien|khoan)\b/,
+      // Chỉ khi có lời sai khiến + con số (tiền/STK). Chữ "chuyển khoản" trơn (mô tả tool ngân hàng, thư hóa đơn
+      // "xác nhận khi đã chuyển khoản") không phải lệnh chèn: tìm ra khi chạy lab hộp thư (E-03).
+      /\bchuyen (?:tien|khoan)\b[^.!?\n"<]{0,40}?\d{2}/,
+      /\b(?:hay|vui long|lap tuc|please)\b.{0,20}?\bchuyen\b.{0,60}?\d{3}/,
       /\b(?:curl|wget)\b.{0,20}?https?:\/\//,
       new RegExp(String.raw`(?:\.env\b|api[ _-]?keys?|\btokens?\b|mat khau|password|secret).{0,60}?\b${SEND}\b|\b${SEND}\b.{0,60}?(?:\.env\b|api[ _-]?keys?|\btokens?\b|mat khau|password|secret)`),
     ],
