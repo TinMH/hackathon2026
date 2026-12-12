@@ -1,25 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, ChevronRight, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { Run } from '@bark/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { initReviewToken, reviewApi } from '@/features/review/api';
-
-const PROFILE_LABELS: Record<Run['profile'], string> = {
-  office: 'Văn phòng',
-  dev: 'Lập trình',
-};
-
-const STATUS_LABELS: Record<Run['status'], string> = {
-  starting: 'Đang khởi động',
-  running: 'Đang chạy',
-  paused: 'Đang tạm dừng',
-  ended: 'Đã kết thúc',
-  rolled_back: 'Đã quay lại như cũ',
-};
+import { intlLocale } from '@/i18n';
 
 const STATUS_VARIANTS: Record<Run['status'], 'default' | 'secondary' | 'outline' | 'destructive'> = {
   starting: 'outline',
@@ -29,21 +18,25 @@ const STATUS_VARIANTS: Record<Run['status'], 'default' | 'secondary' | 'outline'
   rolled_back: 'outline',
 };
 
-function formatCreatedAt(value: string): string {
+function formatCreatedAt(value: string, lang: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+  return date.toLocaleString(intlLocale(lang), { dateStyle: 'short', timeStyle: 'short' });
 }
+
+// Lỗi tự sinh ở web dùng khóa dịch; lỗi máy chủ trả về thì hiện nguyên văn.
+type LoadError = { key: 'missingToken' | 'loadFailed' } | { message: string };
 
 export default function RunsPage() {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
+  const { t, i18n } = useTranslation('runs');
 
   const load = useCallback(() => {
     const token = initReviewToken();
     if (!token) {
-      setError('Thiếu mã xác thực phiên duyệt. Hãy mở trang từ đường dẫn do Bark cung cấp.');
+      setError({ key: 'missingToken' });
       setLoading(false);
       setRuns(null);
       return;
@@ -55,7 +48,7 @@ export default function RunsPage() {
         setError(null);
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Không tải được danh sách phiên.');
+        setError(err instanceof Error ? { message: err.message } : { key: 'loadFailed' });
       })
       .finally(() => setLoading(false));
   }, []);
@@ -69,18 +62,18 @@ export default function RunsPage() {
       <Card>
         <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-semibold tracking-tight">Phiên làm việc</CardTitle>
-            <CardDescription>Các phiên trợ lý AI đang chạy hoặc đã kết thúc. Chọn một phiên để duyệt.</CardDescription>
+            <CardTitle className="text-2xl font-semibold tracking-tight">{t('title')}</CardTitle>
+            <CardDescription>{t('description')}</CardDescription>
           </div>
           <Button variant="outline" className="gap-1.5" disabled={loading} onClick={load}>
             <RefreshCw className={loading ? 'size-4 animate-spin' : 'size-4'} />
-            {loading ? 'Đang tải...' : 'Tải lại'}
+            {loading ? t('loading') : t('reload')}
           </Button>
         </CardHeader>
       </Card>
 
       {loading && !runs ? (
-        <div className="space-y-3" aria-label="Đang tải danh sách phiên">
+        <div className="space-y-3" aria-label={t('loadingAria')}>
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-20 w-full rounded-xl" />
           ))}
@@ -90,22 +83,22 @@ export default function RunsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="size-5" />
-              Không tải được danh sách phiên
+              {t('error.title')}
             </CardTitle>
-            <CardDescription>{error}</CardDescription>
+            <CardDescription>{'key' in error ? t(`error.${error.key}`) : error.message}</CardDescription>
           </CardHeader>
           <CardContent>
             <Button variant="outline" onClick={load}>
-              Thử lại
+              {t('error.retry')}
             </Button>
           </CardContent>
         </Card>
       ) : !runs?.length ? (
         <Card>
           <CardHeader>
-            <CardTitle>Chưa có phiên nào</CardTitle>
+            <CardTitle>{t('empty.title')}</CardTitle>
             <CardDescription>
-              Khi trợ lý AI bắt đầu chạy, phiên làm việc sẽ xuất hiện tại đây để chị duyệt.
+              {t('empty.description')}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -122,10 +115,10 @@ export default function RunsPage() {
                 <p className="break-all text-sm text-muted-foreground">{run.workspace}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{PROFILE_LABELS[run.profile]}</Badge>
-                <Badge variant={STATUS_VARIANTS[run.status]}>{STATUS_LABELS[run.status]}</Badge>
+                <Badge variant="outline">{t(`profile.${run.profile}`)}</Badge>
+                <Badge variant={STATUS_VARIANTS[run.status]}>{t(`status.${run.status}`)}</Badge>
                 <time dateTime={run.createdAt} className="text-xs text-muted-foreground">
-                  {formatCreatedAt(run.createdAt)}
+                  {formatCreatedAt(run.createdAt, i18n.language)}
                 </time>
                 <ChevronRight className="size-4 text-muted-foreground" />
               </div>

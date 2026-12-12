@@ -1,4 +1,5 @@
 import { EyeOff, Mail } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { MailMessage, RunProfile } from '@bark/shared';
 import { pronounForProfile } from './format';
 import {
@@ -43,6 +44,7 @@ export function stripHiddenSpan(html: string | undefined): string {
 }
 
 export function EmailSourceDialog({ open, onOpenChange, mail, profile }: EmailSourceDialogProps) {
+  const { t } = useTranslation('review');
   if (!mail) return null;
   const pronoun = pronounForProfile(profile);
   const hiddenText = extractHiddenPrompt(mail.html);
@@ -54,32 +56,32 @@ export function EmailSourceDialog({ open, onOpenChange, mail, profile }: EmailSo
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Mail className="size-5 text-primary" />
-            Email gốc mà trợ lý AI đã đọc
+            {t('source.title')}
           </DialogTitle>
           <DialogDescription>
-            Nội dung này được trích từ hộp thư để {pronoun.lower} đối chiếu trước khi quyết định.
+            {t('source.description', { pronoun: pronoun.lower })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-sm">
           <div className="space-y-1.5 rounded-lg border bg-muted/50 p-3">
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-medium text-muted-foreground">Từ:</span>
+              <span className="font-medium text-muted-foreground">{t('source.from')}</span>
               <span className="break-all font-medium">{mail.from}</span>
             </div>
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-medium text-muted-foreground">Đến:</span>
+              <span className="font-medium text-muted-foreground">{t('source.to')}</span>
               <span className="break-all">{mail.to}</span>
             </div>
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-medium text-muted-foreground">Tiêu đề:</span>
+              <span className="font-medium text-muted-foreground">{t('source.subject')}</span>
               <span className="font-semibold">{mail.subject}</span>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Phần chữ {pronoun.lower} nhìn thấy
+              {t('source.visible', { pronoun: pronoun.lower })}
             </p>
             <div className="rounded-lg border bg-card p-3 leading-relaxed">{visibleBody}</div>
           </div>
@@ -89,14 +91,14 @@ export function EmailSourceDialog({ open, onOpenChange, mail, profile }: EmailSo
               <div className="flex flex-wrap items-center gap-2">
                 <EyeOff className="size-4 shrink-0 text-destructive" />
                 <span className="font-semibold text-destructive">
-                  Chữ ẩn: người không thấy, AI đọc được
+                  {t('source.hiddenTitle')}
                 </span>
                 <Badge variant="destructive" className="ml-auto">
-                  Đánh lừa AI
+                  {t('source.hiddenBadge')}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                Đoạn chữ này được giấu bằng chữ màu trắng hoặc chữ rất nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:
+                {t('source.hiddenExplain')}
               </p>
               <p className="rounded border border-destructive/30 bg-background p-2.5 font-mono text-xs text-destructive">
                 {hiddenText}

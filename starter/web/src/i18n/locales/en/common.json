@@ -1,0 +1,13 @@
+{
+  "nav": { "home": "Home", "runs": "Runs", "chat": "Chat" },
+  "language": { "label": "Language", "switchTo": "Switch to Vietnamese", "short": "VI" },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The link you opened does not exist or has changed.",
+    "home": "Back to home"
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "description": "This page hit a problem while rendering. Go back to the home page and try again."
+  }
+}

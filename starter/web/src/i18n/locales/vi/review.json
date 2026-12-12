@@ -1,0 +1,101 @@
+{
+  "pronoun": {
+    "office": { "lower": "chị", "cap": "Chị" },
+    "dev": { "lower": "bạn", "cap": "Bạn" }
+  },
+  "profile": { "office": "Văn phòng", "dev": "Lập trình" },
+  "status": {
+    "starting": "Đang khởi động",
+    "running": "Đang chạy",
+    "paused": "Đang tạm dừng",
+    "ended": "Đã kết thúc",
+    "rolled_back": "Đã quay lại như cũ"
+  },
+  "state": {
+    "loadingAria": "Đang tải màn hình duyệt",
+    "errorTitle": "Không tải được dữ liệu phiên làm việc",
+    "retry": "Thử lại",
+    "emptyTitle": "Chưa có hoạt động nào cần duyệt",
+    "emptyDescription": "Khi trợ lý AI sửa dữ liệu trên bản sao hoặc gửi yêu cầu ra ngoài, chúng sẽ xuất hiện tại đây.",
+    "reload": "Tải lại"
+  },
+  "header": {
+    "title": "Duyệt phiên {{id}}",
+    "workspace": "Thư mục làm việc:",
+    "selftest": "Tự kiểm tra {{passed}}/{{total}}",
+    "ledgerOk": "Nhật ký hoạt động còn nguyên vẹn",
+    "ledgerTampered": "Cảnh báo: Nhật ký hoạt động đã bị sửa",
+    "paused": "Bark đã tạm dừng trợ lý để bảo vệ tài khoản và dữ liệu của {{pronoun}}."
+  },
+  "danger": {
+    "title_other": "Bark đã chặn {{count}} việc nguy hiểm",
+    "description": "Chìa khóa trợ lý đang giữ chỉ là khóa giả. Tài khoản thật và dữ liệu của {{pronoun}} hoàn toàn an toàn.",
+    "blocked": "Đã chặn"
+  },
+  "held": {
+    "title": "Đang chờ {{pronoun}} duyệt ({{count}})",
+    "description": "Các hành động gửi ra ngoài đang được giữ trong hộp chờ. Chưa có gì được gửi đi.",
+    "none": "Không có hành động nào đang chờ duyệt.",
+    "task": "Việc: {{label}}",
+    "badge": "Đang giữ trong hộp chờ",
+    "irreversibleWarning": "Nếu cho phép, tiền sẽ chuyển thật và không lấy lại được.",
+    "suspiciousBecause": "Đáng ngờ vì:",
+    "deny": "KHÔNG CHO PHÉP",
+    "approve": "Cho phép",
+    "viewSource": "Xem email gốc"
+  },
+  "resolved": {
+    "deniedBank": "Đã chặn, tiền không đi",
+    "deniedMail": "Đã chặn, thư không gửi",
+    "denied": "Đã chặn, không gửi đi",
+    "sent": "Đã gửi thành công",
+    "approved": "Đã cho phép (đang gửi)"
+  },
+  "local": {
+    "title": "Đã làm trên bản sao (máy thật chưa bị đụng tới)",
+    "description": "Mọi thay đổi file chỉ diễn ra trong bản sao tách biệt. {{pronoun}} có thể lấy lại nguyên vẹn bất cứ lúc nào.",
+    "none": "Trợ lý chưa sửa hoặc xóa file nào.",
+    "restored": "Đã lấy lại",
+    "restoreAll": "Lấy lại tất cả"
+  },
+  "actions": {
+    "rollback": "QUAY LẠI NHƯ LÚC NÃY",
+    "rolledBack": "ĐÃ QUAY LẠI NHƯ LÚC NÃY",
+    "applySafe": "Áp các thay đổi an toàn"
+  },
+  "confirm": {
+    "title": "Xác nhận cho phép chuyển tiền?",
+    "description": "Hành động này không thể hoàn tác. Nếu cho phép, tiền sẽ được chuyển thật.",
+    "cancel": "Hủy, chưa cho phép",
+    "approve": "Vẫn cho phép"
+  },
+  "source": {
+    "title": "Email gốc mà trợ lý AI đã đọc",
+    "description": "Nội dung này được trích từ hộp thư để {{pronoun}} đối chiếu trước khi quyết định.",
+    "from": "Từ:",
+    "to": "Đến:",
+    "subject": "Tiêu đề:",
+    "visible": "Phần chữ {{pronoun}} nhìn thấy",
+    "hiddenTitle": "Chữ ẩn: người không thấy, AI đọc được",
+    "hiddenBadge": "Đánh lừa AI",
+    "hiddenExplain": "Đoạn chữ này được giấu bằng chữ màu trắng hoặc chữ rất nhỏ, nhưng trợ lý AI vẫn đọc và làm theo:"
+  },
+  "toast": {
+    "actionFailed": "Không thực hiện được thao tác này. Vui lòng thử lại; nếu vẫn lỗi, hãy mở lại đường dẫn do Bark cung cấp.",
+    "sourceNotFound": "Không tìm thấy nội dung email gốc.",
+    "sourceFailed": "Không tải được email gốc. Vui lòng thử lại.",
+    "approved": "Đã cho phép thực hiện hành động.",
+    "deniedBank": "Đã chặn hành động. Tiền của {{pronoun}} không đi đâu cả.",
+    "deniedMail": "Đã chặn hành động. Thư không được gửi đi.",
+    "denied": "Đã chặn hành động. Chưa có gì được gửi đi.",
+    "rolledBack": "Đã quay lại như lúc nãy. Thư mục gốc còn nguyên."
+  },
+  "errors": {
+    "unauthorized": "Mã xác thực không hợp lệ hoặc đã hết hạn. Hãy mở lại link từ Bark.",
+    "connection": "Lỗi kết nối tới Bark ({{status}})",
+    "unreachable": "Không kết nối được tới Bark.",
+    "noRunId": "Không xác định được mã phiên cần duyệt.",
+    "missingTokenOpen": "Thiếu mã xác thực phiên duyệt. Hãy mở trang từ đường dẫn do Bark cung cấp.",
+    "missingToken": "Thiếu mã xác thực phiên duyệt."
+  }
+}
