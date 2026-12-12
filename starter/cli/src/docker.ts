@@ -89,8 +89,16 @@ export function buildRunArgs(opts: RunOpts): string[] {
     '--mount', `type=volume,src=${n.workVolume},dst=/work`,
     '--mount', `type=volume,src=${n.sockVolume},dst=/run/bark`,
   ];
-  for (const g of opts.guards ?? []) {
+  const guards = opts.guards ?? [];
+  for (const g of guards) {
     if (!(GUARD_PATHS as readonly string[]).includes(g)) throw new BarkArgError(`Vùng cấm không hợp lệ: "${g}"`);
+  }
+  // Ghim chính /work/.git thành một điểm mount (vẫn ghi được, cùng dữ liệu trong volume -work).
+  // Điểm mount không đổi tên được, nên agent không lách được vùng cấm bằng `mv .git .g2`.
+  if (guards.some((g) => g.startsWith('.git/'))) {
+    args.push('--mount', `type=volume,src=${n.workVolume},dst=/work/.git,volume-subpath=.git`);
+  }
+  for (const g of guards) {
     args.push('--mount', `type=volume,src=${n.guardVolume},dst=/work/${g},volume-subpath=${g},readonly`);
   }
   if (opts.envFile !== undefined) args.push('--env-file', opts.envFile);

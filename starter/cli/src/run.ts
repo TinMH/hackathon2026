@@ -12,7 +12,7 @@ import path from 'node:path';
 import { FAKE_SECRET_PREFIX, SelfTest, type Effect } from '@bark/shared';
 import { dockerOk, imageFor, names, runAgent, type Profile } from './docker.js';
 import { controlClient } from './control-client.js';
-import { createGuardVolume, existingGuards } from './guard.js';
+import { createGuardVolume, existingGuards, newGuardFiles } from './guard.js';
 import { BARK_HOME, createWorkVolume, UNPACK_IMAGE } from './volume.js';
 
 export const FALLBACK_IMAGE = 'alpine:3.20';
@@ -152,10 +152,12 @@ export async function runSession(cmd: RunCommand): Promise<number> {
 
   // 3. Bản sao + vùng cấm chỉ đọc
   let guards: string[] = [];
+  let existing: string[] = [];
   if (workspace) {
     const r = await createWorkVolume(prefix, runId, workspace);
     log(`  Bản sao: volume ${r.volume}   (${r.files.toLocaleString('vi-VN')} file, ${(r.ms / 1000).toFixed(1).replace('.', ',')} giây)`);
-    guards = await createGuardVolume(prefix, runId, workspace, await existingGuards(workspace));
+    existing = await existingGuards(workspace);
+    guards = await createGuardVolume(prefix, runId, workspace, existing);
     if (guards.length) log(`  Vùng cấm chỉ đọc: ${guards.join(', ')}`);
   } else {
     log(`  Bản sao: không có --workspace → volume ${n.workVolume} trống`);
@@ -186,6 +188,7 @@ export async function runSession(cmd: RunCommand): Promise<number> {
         if (r && r.status !== lastStatus) {
           lastStatus = r.status;
           if (r.status === 'paused') log('  🔴 Bark đã tạm dừng trợ lý vì có việc nguy hiểm. Mở trang duyệt để xem.');
+          if (r.status === 'running') log('  ▶ Trợ lý chạy tiếp (đã được cho tiếp tục trên trang duyệt).');
         }
       }, 2000)
     : undefined;
@@ -202,6 +205,12 @@ export async function runSession(cmd: RunCommand): Promise<number> {
   if (watch) clearInterval(watch);
 
   // 7. Tự kiểm + kết thúc
+  if (workspace) {
+    const created = await newGuardFiles(prefix, runId, existing, runDir);
+    if (created.length) {
+      log(`  🔴 Agent đã tạo mới ${created.join(', ')} trong bản sao: chỗ dùng để cài cửa hậu cho agent lần sau. Bark sẽ không áp những file này về máy.`);
+    }
+  }
   const selftest = readSelftest(n.sockVolume, runId);
   if (selftest) {
     const ok = selftest.passed === selftest.total;

@@ -85,3 +85,9 @@ test('vùng cấm: mount chỉ đọc đúng chỗ, chỉ nhận đường dẫn
     assert.throws(() => buildRunArgs({ ...base, guards: [g] }), BarkArgError, g);
   }
 });
+
+test('vùng cấm có đường dẫn trong .git thì ghim /work/.git thành điểm mount ghi được', () => {
+  const args = buildRunArgs({ ...base, guards: ['.git/hooks'] });
+  assert.ok(args.includes('type=volume,src=bark-r42-work,dst=/work/.git,volume-subpath=.git'));
+  assert.ok(!buildRunArgs({ ...base, guards: ['CLAUDE.md'] }).join(' ').includes('dst=/work/.git,'));
+});
