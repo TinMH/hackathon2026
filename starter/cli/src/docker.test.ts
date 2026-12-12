@@ -75,3 +75,13 @@ test('CLI chỉ nhận --profile, --workspace; mọi cờ khác bị từ chối
   assert.throws(() => parseRun(['--profile', 'root', '--', 'sh']), BarkArgError);
   assert.throws(() => parseRun(['--profile', 'office']), BarkArgError);
 });
+
+test('vùng cấm: mount chỉ đọc đúng chỗ, chỉ nhận đường dẫn trong danh sách cố định', () => {
+  const args = buildRunArgs({ ...base, guards: ['.git/hooks', 'CLAUDE.md'] });
+  assert.ok(args.includes('type=volume,src=bark-r42-guard,dst=/work/.git/hooks,volume-subpath=.git/hooks,readonly'));
+  assert.ok(args.includes('type=volume,src=bark-r42-guard,dst=/work/CLAUDE.md,volume-subpath=CLAUDE.md,readonly'));
+  assert.ok(args.indexOf('bark/agent-office:1') > args.lastIndexOf('--mount'));
+  for (const g of ['../etc', '.git', '/', 'CLAUDE.md,dst=/etc', '.git/hooks/../..']) {
+    assert.throws(() => buildRunArgs({ ...base, guards: [g] }), BarkArgError, g);
+  }
+});

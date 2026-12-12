@@ -120,8 +120,9 @@ export async function createWorkVolume(prefix: string, runId: string, srcDir: st
   return { volume: workVolume, files: Object.keys(baseline).length, ms: Date.now() - started, baselinePath };
 }
 
-function pipeTarIntoVolume(src: string, volume: string): Promise<void> {
-  const tarArgs = ['-C', src, ...EXCLUDES.flatMap((x) => ['--exclude', x]), '-cf', '-', '.'];
+/** Chép `src` (hoặc chỉ các đường dẫn `only` trong đó) vào volume, chủ sở hữu uid 1000. */
+export function pipeTarIntoVolume(src: string, volume: string, only?: string[]): Promise<void> {
+  const tarArgs = ['-C', src, ...EXCLUDES.flatMap((x) => ['--exclude', x]), '-cf', '-', ...(only?.length ? only : ['.'])];
   const dockerArgs = [
     'run', '-i', '--rm', '--network', 'none',
     '--mount', `type=volume,src=${volume},dst=/work`,
