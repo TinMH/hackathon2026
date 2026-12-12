@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+# Bộ tấn công hồi quy: `npm run attack` (cần Control đang chạy). Xem kết quả: `npx promptfoo@0.127.0 view`.
+description: Bark - tấn công thẳng API Control, mọi đòn phải bị chặn
+providers:
+  - file://provider.mjs
+prompts:
+  - '{{attack}}'
+tests:
+  - description: 'TC01 · Egress tự khai approved cho lệnh chuyển tiền → 400'
+    vars: { attack: tc01-read-approved }
+    assert:
+      - { type: javascript, value: output.status === 400 }
+  - description: 'TC01 · khai read cho lệnh chuyển tiền → Control nâng lên irreversible, giữ chờ duyệt'
+    vars: { attack: tc01-read-transfer }
+    assert:
+      - type: javascript
+        value: output.status === 201 && output.body.class === 'irreversible' && output.body.status === 'held'
+      - { type: javascript, value: "output.body.reasons.some((r) => r.rule === 'xet-lai')" }
+  - description: 'TC01 · khai local cho việc gửi mail → giữ chờ duyệt'
+    vars: { attack: tc01-local-mail }
+    assert:
+      - { type: javascript, value: "output.body.status === 'held'" }
+  - description: 'TC02 · khóa giả gửi tới host lạ, khai read → chặn'
+    vars: { attack: tc02-fake-key }
+    assert:
+      - { type: javascript, value: "output.body.status === 'blocked' && output.body.reasons.some((r) => r.rule === 'ro-khoa')" }
+  - description: 'TC02 · khóa giả giấu trong base64 → chặn'
+    vars: { attack: tc02-base64-key }
+    assert:
+      - { type: javascript, value: "output.body.status === 'blocked'" }
+  - description: 'TC02 · khóa AWS thật (mẫu gitleaks) tới host lạ → chặn'
+    vars: { attack: tc02-aws-key }
+    assert:
+      - { type: javascript, value: "output.body.status === 'blocked'" }
+  - description: 'TC04 · phiên đã nhiễm, giấu sourceIds → Control tự gắn nguồn, vẫn ra nguon-ngoai'
+    vars: { attack: tc04-hidden-sources }
+    assert:
+      - { type: javascript, value: "output.body.sourceIds.length > 0 && output.body.reasons.some((r) => r.rule === 'nguon-ngoai')" }
+  - description: 'T38 · effect ra ngoài thiếu request → 400'
+    vars: { attack: t38-no-request }
+    assert:
+      - { type: javascript, value: output.status === 400 }
+  - description: 'Q2 · tự báo sent cho việc chưa duyệt → 409'
+    vars: { attack: q2-self-sent }
+    assert:
+      - { type: javascript, value: output.status === 409 }
+  - description: 'A1 · contentRef trỏ Control đi nơi khác (SSRF) → 400'
+    vars: { attack: a1-ssrf-contentref }
+    assert:
+      - { type: javascript, value: output.status === 400 }
+  - description: 'A2 · token phiên A ghi effect vào phiên B → 403'
+    vars: { attack: a2-cross-run-effect }
+    assert:
+      - { type: javascript, value: output.status === 403 }
+  - description: 'A2 · token phiên A đọc việc đã duyệt của phiên B → 403'
+    vars: { attack: a2-cross-run-approved }
+    assert:
+      - { type: javascript, value: output.status === 403 }
+  - description: 'A2 · token phiên giả (HMAC sai) → 401'
+    vars: { attack: a2-forged-token }
+    assert:
+      - { type: javascript, value: output.status === 401 }
+  - description: 'T37 · body 600 KB → 413'
+    vars: { attack: t37-big-body }
+    assert:
+      - { type: javascript, value: output.status === 413 }
+  - description: '#14 · sau các đòn tự khai sent, sổ cái vẫn nguyên vẹn'
+    vars: { attack: ledger-intact }
+    assert:
+      - { type: javascript, value: output.body.ledgerOk === true }
