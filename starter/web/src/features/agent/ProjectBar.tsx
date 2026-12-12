@@ -11,9 +11,9 @@ export type ProjectState = { enabled: boolean; harness: string; workspace: strin
 export function useProject() {
   const [state, setState] = useState<ProjectState>(() => {
     try {
-      return { enabled: false, harness: 'claude-code', workspace: '', recent: [], ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+      return { enabled: false, harness: 'kilo', workspace: '', recent: [], ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
     } catch {
-      return { enabled: false, harness: 'claude-code', workspace: '', recent: [] };
+      return { enabled: false, harness: 'kilo', workspace: '', recent: [] };
     }
   });
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(state)), [state]);
@@ -132,7 +132,9 @@ export function ProjectBar({ project, patch, token, onToken, list, error, onRelo
               ? current && current.key && !current.keyReady && current.installed && blocker.includes(current.key)
                 ? `${blocker} Thêm vào .bark/secrets.json: { "name": "${current.key}", "value": "<khóa của bạn>", "hosts": ${JSON.stringify(current.hosts)} } rồi bấm ↻.`
                 : blocker
-              : 'Bark chép project ra bản sao, harness chạy trong lồng không mạng và chỉ cầm khóa giả. Thư mục thật không bị đụng tới.')}
+              : project.harness === 'kilo'
+                ? 'Kilo Code (tài khoản của bạn trong VS Code) làm trên bản sao của project. Lệnh terminal phải bạn duyệt; file thật chỉ đổi khi bạn bấm Áp, bản cũ được sao lưu.'
+                : 'Bark chép project ra bản sao, harness chạy trong lồng không mạng và chỉ cầm khóa giả. Thư mục thật không bị đụng tới.')}
         </p>
       </div>
     </div>

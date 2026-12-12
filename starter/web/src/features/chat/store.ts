@@ -18,9 +18,22 @@ export type AgentRunInfo = {
   code?: number;
   running: boolean;
 };
-export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction; run?: AgentRunInfo };
+/** Một lượt chat với Kilo Code thật trên bản sao project. */
+export type KiloTurn = {
+  sid: string;
+  workspace: string;
+  steps: { id: string; kind: string; title: string; path?: string; failed?: boolean }[];
+  asks: { askId: string; kind: string; title: string; command?: string; description?: string; status: 'pending' | 'allowed' | 'denied' | 'expired' }[];
+  changes?: { path: string; kind: 'added' | 'modified' | 'deleted' }[];
+  /** Đường dẫn đã áp vào project thật / đã bỏ. */
+  applied?: string[];
+  discarded?: string[];
+  backup?: string | null;
+  running: boolean;
+};
+export type AssistantMsg = { id: string; role: 'assistant'; raw: string; done: boolean; model?: string; at: number; action?: PendingAction; run?: AgentRunInfo; kilo?: KiloTurn };
 export type Msg = UserMsg | AssistantMsg;
-export type Conversation = { id: string; title: string; updatedAt: number; messages: Msg[]; vault: Vault };
+export type Conversation = { id: string; title: string; updatedAt: number; messages: Msg[]; vault: Vault; kilo?: { sid: string; workspace: string } };
 
 const KEY = 'bark.chat.v1';
 

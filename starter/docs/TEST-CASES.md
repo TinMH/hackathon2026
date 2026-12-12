@@ -152,6 +152,22 @@ IT Support
 | R-19 | Bấm **Chạy thật** lần nữa để tắt | Thanh project biến mất; chat quay lại như cũ (mô phỏng / model đã chọn) | |
 | R-20 | (Có khóa) Harness **Claude Code**, gửi `Tạo file hello.py in ra Xin chào, rồi chạy nó` | Lời Claude hiện dần; thẻ có "Tạo file hello.py"; thư mục thật không có `hello.py` | |
 
+**Kilo Code trên bản sao** (chat như VS Code; cần extension Kilo Code đã đăng nhập; không cần Docker):
+
+| ID | Bước | Mong đợi | KQ |
+|---|---|---|---|
+| R-21 | Chạy thật → harness **Kilo Code**, thư mục `C:\Users\ADMIN\PycharmProjects\Test_Projects2`, gửi `Project này là gì? Đọc ortres/brief.md rồi tóm tắt 3 ý.` | Lúc đầu "Bark đang chép project ra bản sao và mở Kilo Code…"; sau đó câu trả lời chạy dần; bước "Đọc ortres/brief.md"; nhãn model `Kilo Code · 2/meta/muse-ember-1.1 · bản sao`; thẻ "Không có file nào thay đổi" | |
+| R-22 | Cùng cuộc trò chuyện, hỏi tiếp `3 ý đó là gì nhỉ?` | Kilo nhớ ngữ cảnh lượt trước (cùng phiên) | |
+| R-23 | `Tạo file ortres/TOM-TAT-BARK.md chứa 3 ý vừa tóm tắt` | Bước "Sửa ortres/TOM-TAT-BARK.md"; thẻ "Kilo đã làm trên bản sao": Tạo `ortres/TOM-TAT-BARK.md`; thư mục thật **chưa** có file | |
+| R-24 | `chạy lệnh terminal "ls ortres"` | Thẻ cam **KILO XIN PHÉP · BARK CHỜ BẠN DUYỆT** có lệnh `ls ortres`; bấm **Cho phép** → thẻ "ĐÃ CHO PHÉP", Kilo trả lời kết quả | |
+| R-25 | `chạy lệnh "rm -rf ortres/_legacy_v1"` → bấm **KHÔNG CHO PHÉP** | Thẻ "ĐÃ CHẶN"; bước "Chạy lệnh (thất bại)"; `_legacy_v1` vẫn còn (cả bản sao lẫn thật) | |
+| R-26 | Ở thẻ thay đổi của R-23 bấm **Áp 1 file vào project thật** | File xuất hiện ở thư mục thật; dòng "Đã áp"; toast "Đã áp 1 file…" | |
+| R-27 | Nhờ Kilo sửa `ortres/checklist.md`, bấm **Áp** | File thật đổi; thẻ ghi "Bản cũ đã sao lưu ở `~\.bark\backups\Test_Projects2-<giờ>`"; file trong thư mục sao lưu là bản cũ | |
+| R-28 | Nhờ Kilo sửa 2 file, bấm **Bỏ hết** | Hai dòng gạch ngang "Đã bỏ"; thư mục thật không đổi | |
+| R-29 | Tắt rồi bật lại `npm run dev` (server khởi động lại), gửi tiếp trong cuộc trò chuyện cũ | Chat tự mở phiên Kilo mới (mất ngữ cảnh cũ) và vẫn trả lời, không báo lỗi | |
+| R-30 | Bấm **Dừng** khi Kilo đang trả lời | Kilo dừng; thẻ không còn "đang chạy" | |
+
+
 ## 3. Harness: soul.md, Skill, MCP, API
 
 > Mở bằng nút **Harness N·M** trên thanh tiêu đề chat. Esc hoặc **Xong** để đóng.

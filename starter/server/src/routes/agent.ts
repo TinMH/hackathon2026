@@ -30,6 +30,8 @@ type Harness = {
   hosts: string[];
   /** Đã cài trong image agent-dev chưa. */
   installed: boolean;
+  /** acp: chat qua `kilo acp` trên bản sao (không qua Docker). */
+  via?: 'acp';
   command: (prompt: string) => string[];
 };
 
@@ -53,12 +55,14 @@ const HARNESSES: Harness[] = [
     command: (p) => ['claude', '-p', p, '--dangerously-skip-permissions'],
   },
   {
+    // Chạy qua `kilo acp` trên bản sao trên máy (routes/kilo.ts), dùng tài khoản Kilo đã đăng nhập trong VS Code.
     id: 'kilo',
     name: 'Kilo Code',
-    key: 'KILO_API_KEY',
-    hosts: ['api.kilo.ai'],
-    installed: false,
-    command: (p) => ['kilo', 'run', p],
+    key: null,
+    hosts: [],
+    installed: true,
+    via: 'acp',
+    command: () => [],
   },
   {
     id: 'codex',
@@ -86,7 +90,7 @@ function keyNames(): Map<string, string[]> {
 function status(h: Harness, keys = keyNames()) {
   const hosts = h.key ? keys.get(h.key) : [];
   const keyReady = !h.key || (!!hosts && h.hosts.every((x) => hosts.includes(x)));
-  return { id: h.id, name: h.name, key: h.key, hosts: h.hosts, installed: h.installed, keyReady, ready: h.installed && keyReady };
+  return { id: h.id, name: h.name, key: h.key, hosts: h.hosts, installed: h.installed, keyReady, ready: h.installed && keyReady, via: h.via ?? 'docker' };
 }
 
 router.get('/harnesses', requireToken('ui'), (_req, res) => {
@@ -113,6 +117,7 @@ router.post('/run', requireToken('ui'), (req, res) => {
   const body = RunBody.parse(req.body);
   const h = HARNESSES.find((x) => x.id === body.harness);
   if (!h) throw new HttpError(400, 'Không có harness này');
+  if (h.via === 'acp') throw new HttpError(400, `${h.name} chat qua /api/kilo`);
   const st = status(h);
   if (!st.installed) throw new HttpError(400, `${h.name} chưa được cài trong image agent-dev`);
   if (!st.keyReady) throw new HttpError(400, `Chưa có khóa ${h.key} (host ${h.hosts.join(', ')}) trong .bark/secrets.json`);

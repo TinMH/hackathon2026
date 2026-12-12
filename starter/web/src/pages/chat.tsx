@@ -17,6 +17,8 @@ import { compileHarness } from '@/features/harness/compile';
 import { ModelError, isSimulated, modelLabel, providerReady, streamModel, type ChatTurn } from '@/features/harness/providers';
 import { useHarness } from '@/features/harness/store';
 import { RunTranscript, getToken, runAgent, stopAgent, useHarnessList } from '@/features/agent/api';
+import { KiloError, kiloApi } from '@/features/agent/kilo';
+import type { KiloTurn } from '@/features/chat/store';
 import { ProjectBar, projectBlocker, useProject } from '@/features/agent/ProjectBar';
 
 const SUGGESTIONS = [
@@ -65,6 +67,8 @@ export default function ChatPage() {
   const { list: harnesses, error: harnessError, reload: reloadHarnesses } = useHarnessList(project.enabled ? token : null);
   const timers = useRef<{ wait?: number; tick?: number }>({});
   const abortRef = useRef<AbortController | null>(null);
+  const askDecisions = useRef(new Map<string, 'allowed' | 'denied'>());
+  const kiloModel = useRef<string | null>(null);
   const stream = useRef<{ convId: string; msgId: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -178,6 +182,132 @@ export default function ChatPage() {
   };
 
   // Chạy thật: harness chạy trong lồng Bark trên bản sao của project; lời agent + thẻ "đã làm gì" hiện trong chat.
+  // Chat với Kilo Code thật (kilo acp) trên bản sao của project: nối tiếp cùng một phiên trong cuộc trò chuyện.
+  const respondKilo = (convId: string, replyId: string, prompt: string, conv: Conversation) => {
+    const workspace = project.workspace.trim();
+    remember(workspace);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    stream.current = { convId, msgId: replyId };
+    setStreamingId(replyId);
+    let text = '';
+    let lastMsgId: string | undefined;
+    let model = 'Kilo Code · bản sao';
+    const turn: KiloTurn = { sid: '', workspace, steps: [], asks: [], running: true };
+    // Quyết định duyệt người dùng bấm trong lúc chạy (thẻ cập nhật qua patchKilo, ở đây giữ để không bị ghi đè).
+    const decided = askDecisions.current;
+    const render = (extra: Partial<AssistantMsg> = {}) =>
+      update(convId, (c) => ({
+        ...c,
+        messages: c.messages.map((m) =>
+          m.id === replyId && m.role === 'assistant'
+            ? { ...m, raw: text, model, kilo: { ...turn, steps: [...turn.steps], asks: turn.asks.map((a) => ({ ...a, status: decided.get(a.askId) ?? a.status })) }, ...extra }
+            : m,
+        ),
+      }));
+    let queued = false;
+    const soon = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (abortRef.current === ctrl) render();
+      });
+    };
+    const open = async (): Promise<string> => {
+      text = '_Bark đang chép project ra bản sao và mở Kilo Code…_';
+      render();
+      const s = await kiloApi.open(token!, workspace);
+      update(convId, (c) => ({ ...c, kilo: { sid: s.sid, workspace } }));
+      text = '';
+      model = s.model ? `Kilo Code · ${s.model} · bản sao` : model;
+      kiloModel.current = model;
+      render();
+      return s.sid;
+    };
+    (async () => {
+      if (kiloModel.current) model = kiloModel.current;
+      let sid = conv.kilo && conv.kilo.workspace === workspace ? conv.kilo.sid : await open();
+      const go = (id: string) =>
+        kiloApi.prompt(token!, id, prompt, (e) => {
+          if (e.type === 'text') {
+            if (lastMsgId && e.messageId && e.messageId !== lastMsgId && text && !text.endsWith('\n')) text += '\n\n';
+            lastMsgId = e.messageId ?? lastMsgId;
+            text += e.text;
+          }
+          else if (e.type === 'tool') {
+            const i = turn.steps.findIndex((x) => x.id === e.id);
+            if (i >= 0) turn.steps[i] = { ...turn.steps[i], failed: e.failed };
+            else turn.steps.push({ id: e.id, kind: e.kind, title: e.title, path: e.path, failed: e.failed });
+          } else if (e.type === 'ask') {
+            turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, status: 'pending' });
+            requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
+          } else if (e.type === 'end') turn.changes = e.changes;
+          else if (e.type === 'error') text += `\n\n_Lỗi: ${e.message}_`;
+          soon();
+        }, ctrl.signal);
+      turn.sid = sid;
+      try {
+        await go(sid);
+      } catch (e) {
+        // Phiên cũ mất (server khởi động lại): mở phiên mới rồi gửi lại.
+        if (e instanceof KiloError && e.status === 404) {
+          sid = await open();
+          turn.sid = sid;
+          await go(sid);
+        } else throw e;
+      }
+    })()
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) return;
+        const msg = e instanceof Error ? e.message : 'Lỗi không xác định';
+        text = `${text}\n\n_Không chạy được Kilo Code: ${msg}_`.trim();
+        toast.error(`Không chạy được Kilo Code: ${msg}`);
+      })
+      .finally(() => {
+        turn.running = false;
+        turn.asks = turn.asks.map((a) => ({ ...a, status: decided.get(a.askId) ?? (a.status === 'pending' ? 'expired' : a.status) }));
+        render();
+        if (abortRef.current === ctrl) {
+          abortRef.current = null;
+          finish();
+        }
+      });
+  };
+
+  const patchKilo = (msgId: string, fn: (k: KiloTurn) => KiloTurn) => {
+    if (!active) return;
+    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === msgId && m.role === 'assistant' && m.kilo ? { ...m, kilo: fn(m.kilo) } : m)) }));
+  };
+  const kiloHandlers = (m: AssistantMsg) =>
+    m.kilo && token
+      ? {
+          onAsk: (askId: string, allow: boolean) => {
+            askDecisions.current.set(askId, allow ? 'allowed' : 'denied');
+            patchKilo(m.id, (k) => ({ ...k, asks: k.asks.map((a) => (a.askId === askId ? { ...a, status: allow ? 'allowed' : 'denied' } : a)) }));
+            kiloApi.permission(token, m.kilo!.sid, askId, allow).catch((e: Error) => toast.error(e.message));
+          },
+          onApply: async (paths?: string[]) => {
+            try {
+              const r = await kiloApi.apply(token, m.kilo!.sid, paths);
+              patchKilo(m.id, (k) => ({ ...k, applied: [...(k.applied ?? []), ...r.applied.map((c) => c.path)], backup: r.backup ?? k.backup }));
+              toast.success(`Đã áp ${r.applied.length} file vào project thật${r.backup ? ', bản cũ đã sao lưu' : ''}.`);
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          },
+          onDiscard: async (paths?: string[]) => {
+            try {
+              const r = await kiloApi.discard(token, m.kilo!.sid, paths);
+              patchKilo(m.id, (k) => ({ ...k, discarded: [...(k.discarded ?? []), ...r.discarded.map((c) => c.path)] }));
+              toast(`Đã bỏ ${r.discarded.length} thay đổi trên bản sao.`);
+            } catch (e) {
+              toast.error((e as Error).message);
+            }
+          },
+        }
+      : undefined;
+
   const respondAgent = (convId: string, replyId: string, prompt: string) => {
     const h = harnesses?.find((x) => x.id === project.harness);
     const name = h?.name ?? project.harness;
@@ -257,7 +387,9 @@ export default function ChatPage() {
     const action = project.enabled ? undefined : (detectAction(text, attachment, gateway, uid()) ?? undefined);
     const reply: AssistantMsg = { id: uid(), role: 'assistant', raw: '', done: false, at: Date.now(), action };
     update(conv.id, (c) => ({ ...c, vault, updatedAt: Date.now(), messages: [...c.messages, userMsg, reply] }));
-    if (project.enabled) respondAgent(conv.id, reply.id, attachment ? `${text}\n\n---\n${attachment}` : text);
+    const prompt = attachment ? `${text}\n\n---\n${attachment}` : text;
+    if (project.enabled && project.harness === 'kilo') respondKilo(conv.id, reply.id, prompt, conv);
+    else if (project.enabled) respondAgent(conv.id, reply.id, prompt);
     else respond(conv.id, reply.id, userMsg, conv.messages, action);
     requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));
   };
@@ -268,7 +400,8 @@ export default function ChatPage() {
     const last = msgs[msgs.length - 1];
     const prev = msgs[msgs.length - 2];
     if (last?.role !== 'assistant' || prev?.role !== 'user') return;
-    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined, run: undefined } : m)) }));
+    update(active.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === last.id ? { ...m, raw: '', done: false, model: undefined, run: undefined, kilo: undefined } : m)) }));
+    if (last.kilo && project.enabled) return respondKilo(active.id, last.id, prev.attachment ? `${prev.text}\n\n---\n${prev.attachment}` : prev.text, active);
     if (last.run && project.enabled) return respondAgent(active.id, last.id, prev.attachment ? `${prev.text}\n\n---\n${prev.attachment}` : prev.text);
     respond(active.id, last.id, prev, msgs.slice(0, -2), last.action);
   };
@@ -458,6 +591,7 @@ export default function ChatPage() {
                     onToggle={() => toggleCut(m.id)}
                     onRetry={retry}
                     onDecide={(status) => decide(m.id, status)}
+                    kilo={kiloHandlers(m)}
                     isLast={m.id === lastAssistant?.id && !streamingId}
                   />
                 ),
@@ -482,7 +616,8 @@ export default function ChatPage() {
           busy={Boolean(streamingId)}
           onSend={send}
           onStop={() => {
-            if (project.enabled && token) void stopAgent(token);
+            if (project.enabled && token && project.harness === 'kilo' && active?.kilo) void kiloApi.cancel(token, active.kilo.sid);
+            else if (project.enabled && token) void stopAgent(token);
             finish();
           }}
           draft={draft}
