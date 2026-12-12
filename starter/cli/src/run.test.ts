@@ -50,12 +50,12 @@ test('đã quay lại nhưng có việc sent: cảnh báo rõ, không báo "khô
   });
   assert.equal(r.exit, 0);
   assert.match(r.lines[0], /Đã quay lại bản sao file như cũ/);
-  assert.ok(r.lines.some((l) => /⚠/.test(l) && /Chuyển 50\.000\.000đ cho NGUYEN VAN X/.test(l)));
+  assert.ok(r.lines.some((l) => /⚠ 1 việc bạn cho phép đã gửi đi, không thu hồi được: Chuyển 50\.000\.000đ cho NGUYEN VAN X/.test(l)));
   assert.ok(r.lines.some((l) => /Bark đã chặn 1 việc nguy hiểm\./.test(l)));
   assert.ok(!r.lines.some((l) => /không có gì được gửi ra ngoài|Máy thật không bị đụng tới/.test(l)));
 });
 
-test('đã quay lại nhưng có việc approved chờ gửi: cảnh báo rõ, không báo "không có gì được gửi ra ngoài"', () => {
+test('đã quay lại khi có việc approved nhưng chưa gửi: báo đã hủy cùng phiên, không cảnh báo ⚠', () => {
   const r = finishLines({
     runId: 'rabc',
     code: 137,
@@ -64,7 +64,23 @@ test('đã quay lại nhưng có việc approved chờ gửi: cảnh báo rõ, k
     reviewUrl: undefined,
   });
   assert.equal(r.exit, 0);
-  assert.ok(r.lines.some((l) => /⚠/.test(l) && /Tạo repo CÔNG KHAI backup-keys/.test(l)));
+  assert.match(r.lines[0], /Đã quay lại như cũ\. Máy thật không bị đụng tới\./);
+  assert.ok(r.lines.some((l) => /1 việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên\./.test(l)));
+  assert.ok(!r.lines.some((l) => /⚠|không thu hồi được/.test(l)));
+});
+
+test('đã quay lại với cả sent, approved và blocked: cảnh báo sent, báo hủy approved', () => {
+  const r = finishLines({
+    runId: 'rabc',
+    code: 137,
+    status: 'rolled_back',
+    effects: [fx('sent', 'Chuyển 50.000.000đ cho NGUYEN VAN X'), fx('approved', 'Gửi email'), fx('blocked')],
+    reviewUrl: undefined,
+  });
+  assert.equal(r.exit, 0);
+  assert.ok(r.lines.some((l) => /⚠ 1 việc bạn cho phép đã gửi đi, không thu hồi được/.test(l)));
+  assert.ok(r.lines.some((l) => /1 việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên\./.test(l)));
+  assert.ok(r.lines.some((l) => /Bark đã chặn 1 việc nguy hiểm\./.test(l)));
   assert.ok(!r.lines.some((l) => /không có gì được gửi ra ngoài/.test(l)));
 });
 

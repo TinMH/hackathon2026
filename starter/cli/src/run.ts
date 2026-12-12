@@ -143,19 +143,16 @@ export function finishLines(o: {
     const blocked = effects.filter((e) => e.status === 'blocked').length;
     const sent = effects.filter((e) => e.status === 'sent');
     const approved = effects.filter((e) => e.status === 'approved');
-    const leaked = [...sent, ...approved];
-    if (leaked.length > 0) {
-      const details = leaked.map((e) => e.summary?.trim()).filter((s): s is string => Boolean(s));
-      const verb =
-        sent.length > 0 && approved.length > 0
-          ? 'đã được gửi đi hoặc đang chờ gửi và không thu hồi được'
-          : sent.length > 0
-            ? 'đã được gửi đi và không thu hồi được'
-            : 'đã được cho phép (đang chờ gửi) và có thể không thu hồi được';
+    const approvedLine = approved.length
+      ? [`  ${approved.length} việc đã cho phép nhưng chưa gửi: đã hủy cùng phiên.`]
+      : [];
+    if (sent.length > 0) {
+      const details = sent.map((e) => e.summary?.trim()).filter((s): s is string => Boolean(s));
       return {
         lines: [
           '■ Đã quay lại bản sao file như cũ.',
-          `  ⚠ ${leaked.length} việc đã cho phép ${verb}${details.length ? `: ${details.join('; ')}` : '.'}`,
+          `  ⚠ ${sent.length} việc bạn cho phép đã gửi đi, không thu hồi được${details.length ? `: ${details.join('; ')}` : '.'}`,
+          ...approvedLine,
           ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm.`] : []),
           ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
         ],
@@ -165,6 +162,7 @@ export function finishLines(o: {
     return {
       lines: [
         '■ Đã quay lại như cũ. Máy thật không bị đụng tới.',
+        ...approvedLine,
         ...(blocked ? [`  Bark đã chặn ${blocked} việc nguy hiểm; không có gì được gửi ra ngoài.`] : []),
         ...(o.reviewUrl ? [`  Xem lại trang duyệt: ${o.reviewUrl}`] : []),
       ],
