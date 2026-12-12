@@ -95,7 +95,10 @@ test('errorHandler trả 400 cho ZodError', () => {
   });
 
   assert.equal(logged.length, 0);
+  const resBody = result().body as { error: string; issues: unknown[] };
   assert.equal(result().statusCode, 400);
+  assert.equal(resBody.error, 'Dữ liệu gửi lên không hợp lệ');
+  assert.equal(Array.isArray(resBody.issues) && resBody.issues.length > 0, true);
 });
 
 test('errorHandler trả 500 và ghi log cho lỗi không xác định', () => {

@@ -19,7 +19,7 @@ function getClientErrorStatus(err: unknown): number | null {
 // Express 5 tự bắt lỗi từ async handler, không cần wrapper.
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ZodError) {
-    res.status(400).json({ error: 'Validation failed', issues: err.issues });
+    res.status(400).json({ error: 'Dữ liệu gửi lên không hợp lệ', issues: err.issues });
     return;
   }
   if (err instanceof HttpError) {
