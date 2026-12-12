@@ -238,7 +238,7 @@ export default function ChatPage() {
           else if (e.type === 'tool') {
             const i = turn.steps.findIndex((x) => x.id === e.id);
             if (i >= 0) turn.steps[i] = { ...turn.steps[i], failed: e.failed };
-            else turn.steps.push({ id: e.id, kind: e.kind, title: e.title, path: e.path, failed: e.failed });
+            else turn.steps.push({ id: e.id, kind: e.kind, title: e.title, path: e.path, failed: e.failed, masked: e.masked });
           } else if (e.type === 'ask') {
             turn.asks.push({ askId: e.askId, kind: e.kind, title: e.title, command: e.command, description: e.description, reasons: e.reasons, status: 'pending' });
             requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }));

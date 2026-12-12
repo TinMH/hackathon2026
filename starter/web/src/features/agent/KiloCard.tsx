@@ -53,6 +53,7 @@ export function KiloCard({ turn, onAsk, onApply, onDiscard }: Props) {
               <span>
                 {VERB[s.kind] ?? s.title} {s.path && <code className="font-draft-mono text-[11px] text-draft-ink">{s.path}</code>}
                 {s.command && <code className="font-draft-mono text-[11px] text-draft-ink">{s.command}</code>}
+                {s.masked && <span className="text-draft-safe"> · Bark đã che khóa, Kilo chỉ thấy khóa giả</span>}
                 {s.auto && <span className="text-draft-safe"> · Bark tự cho chạy (chỉ đụng bản sao)</span>}
                 {s.failed && ' (thất bại)'}
               </span>

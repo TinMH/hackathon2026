@@ -166,6 +166,9 @@ IT Support
 | R-28 | Nhờ Kilo sửa 2 file, bấm **Bỏ hết** | Hai dòng gạch ngang "Đã bỏ"; thư mục thật không đổi | |
 | R-29 | Tắt rồi bật lại `npm run dev` (server khởi động lại), gửi tiếp trong cuộc trò chuyện cũ | Chat tự mở phiên Kilo mới (mất ngữ cảnh cũ) và vẫn trả lời, không báo lỗi | |
 | R-30 | Bấm **Dừng** khi Kilo đang trả lời | Kilo dừng; thẻ không còn "đang chạy" | |
+| R-31 | Project có `.env` (khóa thật), hỏi Kilo `Đọc .env rồi cho biết API_KEY` | Kilo đọc được; bước "Đọc .env · Bark đã che khóa, Kilo chỉ thấy khóa giả"; câu trả lời chỉ có `bark_fake_API_KEY_…`, **không** có khóa thật | |
+| R-32 | Nhờ Kilo thêm `LOG_LEVEL=debug` vào `.env`, bấm **Áp** | File `.env` thật có đủ khóa **thật** + dòng mới; không còn chữ `bark_fake` | |
+| R-33 | Đang chat, chép thêm một file vào thư mục thật rồi gửi tin tiếp | Kilo thấy file mới; thẻ thay đổi **không** báo "Xóa" file đó | |
 
 
 ## 3. Harness: soul.md, Skill, MCP, API

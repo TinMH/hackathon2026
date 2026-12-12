@@ -22,7 +22,7 @@ export type AgentRunInfo = {
 export type KiloTurn = {
   sid: string;
   workspace: string;
-  steps: { id: string; kind: string; title: string; path?: string; failed?: boolean; command?: string; auto?: boolean }[];
+  steps: { id: string; kind: string; title: string; path?: string; failed?: boolean; command?: string; auto?: boolean; masked?: boolean }[];
   asks: { askId: string; kind: string; title: string; command?: string; description?: string; reasons?: string[]; status: 'pending' | 'allowed' | 'denied' | 'expired' }[];
   changes?: { path: string; kind: 'added' | 'modified' | 'deleted' }[];
   /** Đường dẫn đã áp vào project thật / đã bỏ. */

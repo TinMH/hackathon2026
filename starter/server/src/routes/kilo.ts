@@ -14,7 +14,7 @@
 //   POST /api/kilo/session/:sid/permission { askId, allow }
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Router, type Response } from 'express';
@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { HttpError } from '../lib/http.js';
 import { requireToken } from '../services/auth.js';
 import { commandRisk } from '../services/command-risk.js';
+import { isEnvFile, maskEnv, unmask, type Vault } from '../services/workspace-mask.js';
 
 export const router = Router();
 
@@ -47,6 +48,10 @@ type Session = {
   sid: string;
   real: string;
   copy: string;
+  /** File đã có trong bản sao (để biết file nào Kilo thật sự xóa). */
+  baseline: Set<string>;
+  /** Khóa giả trong .env của bản sao → khóa thật. */
+  vault: Vault;
   proc: ChildProcessWithoutNullStreams;
   acpSession: string;
   pending: Map<number, (m: Json) => void>;
@@ -64,7 +69,10 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const sessions = new Map<string, Session>();
 
 /** Luật quyền của Kilo trong Bark: lệnh terminal và tải web phải xin phép, cấm thư mục ngoài bản sao. */
-const KILO_CONFIG = JSON.stringify({ permission: { bash: 'ask', webfetch: 'ask', external_directory: 'deny' } });
+// Kilo mặc định cấm đọc .env; trong bản sao .env đã bị Bark che khóa nên cho đọc.
+const KILO_CONFIG = JSON.stringify({
+  permission: { bash: 'ask', webfetch: 'ask', external_directory: 'deny', read: { '*': 'allow', '*.env': 'allow', '*.env.*': 'allow' } },
+});
 
 function rpc(s: Session, method: string, params: Json): Promise<Json> {
   return new Promise((resolve, reject) => {
@@ -168,15 +176,41 @@ function sameFile(a: string, b: string): boolean {
   return readFileSync(a).equals(readFileSync(b));
 }
 
+/** Nội dung bản sao như sẽ ghi vào file thật (.env: đổi khóa giả về khóa thật). */
+function realContent(s: Session, rel: string): Buffer {
+  const buf = readFileSync(path.join(s.copy, rel));
+  return isEnvFile(rel) ? Buffer.from(unmask(buf.toString('utf8'), s.vault)) : buf;
+}
+
+/** Chép một file thật vào bản sao (.env thì che khóa). */
+function toCopy(s: Session, rel: string): void {
+  const src = path.join(s.real, rel);
+  const dst = path.join(s.copy, rel);
+  mkdirSync(path.dirname(dst), { recursive: true });
+  if (isEnvFile(rel)) writeFileSync(dst, maskEnv(readFileSync(src, 'utf8'), s.vault));
+  else cpSync(src, dst, { preserveTimestamps: true });
+}
+
+/** File người dùng thêm vào thư mục thật sau khi mở phiên: đưa vào bản sao cho Kilo thấy. */
+function syncNew(s: Session): void {
+  for (const f of walk(s.real)) {
+    if (s.baseline.has(f) || existsSync(path.join(s.copy, f))) continue;
+    toCopy(s, f);
+    s.baseline.add(f);
+  }
+}
+
 function changes(s: Session): Change[] {
   const realFiles = walk(s.real);
   const copyFiles = walk(s.copy);
   const out: Change[] = [];
   for (const f of copyFiles) {
     if (!realFiles.has(f)) out.push({ path: f, kind: 'added' });
-    else if (!sameFile(path.join(s.copy, f), path.join(s.real, f))) out.push({ path: f, kind: 'modified' });
+    else if (isEnvFile(f) ? !realContent(s, f).equals(readFileSync(path.join(s.real, f))) : !sameFile(path.join(s.copy, f), path.join(s.real, f)))
+      out.push({ path: f, kind: 'modified' });
   }
-  for (const f of realFiles) if (!copyFiles.has(f)) out.push({ path: f, kind: 'deleted' });
+  // Chỉ tính là Kilo xóa nếu file từng có trong bản sao (file thật mới thêm sau thì không).
+  for (const f of realFiles) if (!copyFiles.has(f) && s.baseline.has(f)) out.push({ path: f, kind: 'deleted' });
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
@@ -212,6 +246,9 @@ router.post('/session', requireToken('ui'), async (req, res) => {
   mkdirSync(path.dirname(copy), { recursive: true });
   // Bản sao bỏ qua thư mục nặng sinh ra được (node_modules, .git...): Kilo đọc / sửa mã nguồn là chính.
   cpSync(real, copy, { recursive: true, preserveTimestamps: true, filter: (src) => !SKIP.has(path.basename(src)) });
+  const vault: Vault = new Map();
+  const baseline = walk(copy);
+  for (const f of baseline) if (isEnvFile(f)) writeFileSync(path.join(copy, f), maskEnv(readFileSync(path.join(copy, f), 'utf8'), vault));
 
   const proc = spawn(kiloBin(), ['acp'], {
     cwd: copy,
@@ -220,7 +257,7 @@ router.post('/session', requireToken('ui'), async (req, res) => {
     env: { ...process.env, KILO_CONFIG_CONTENT: KILO_CONFIG, OPENCODE_CONFIG_CONTENT: KILO_CONFIG },
   });
   proc.stderr.resume();
-  const s: Session = { sid, real, copy, proc, acpSession: '', pending: new Map(), nextId: 0, sink: null, asks: new Map(), busy: false, lastUsed: Date.now(), dead: false };
+  const s: Session = { sid, real, copy, baseline, vault, proc, acpSession: '', pending: new Map(), nextId: 0, sink: null, asks: new Map(), busy: false, lastUsed: Date.now(), dead: false };
   attach(s);
   sessions.set(sid, s);
   try {
@@ -261,6 +298,7 @@ router.post('/session/:sid/prompt', requireToken('ui'), async (req, res) => {
   const text = z.object({ text: z.string().min(1).max(50_000) }).parse(req.body).text;
   if (s.busy) throw new HttpError(409, 'Kilo đang trả lời, chờ xong hoặc bấm Dừng');
   s.busy = true;
+  syncNew(s);
   const send = stream(res);
   const tools = new Map<string, { title: string; kind: string; path?: string }>();
   s.sink = (u) => {
@@ -271,7 +309,8 @@ router.post('/session/:sid/prompt', requireToken('ui'), async (req, res) => {
       const loc = (u.locations as { path: string }[] | undefined)?.[0]?.path;
       const t = { title: prev.title || u.title, kind: u.kind ?? prev.kind, path: loc ? path.relative(s.copy, loc).replace(/\\/g, '/') : prev.path };
       tools.set(u.toolCallId, t);
-      if (u.status === 'in_progress' && !prev.path && t.path) send({ type: 'tool', id: u.toolCallId, kind: t.kind, title: t.title, path: t.path });
+      if (u.status === 'in_progress' && !prev.path && t.path)
+        send({ type: 'tool', id: u.toolCallId, kind: t.kind, title: t.title, path: t.path, masked: isEnvFile(t.path) || undefined });
       if (u.status === 'failed') send({ type: 'tool', id: u.toolCallId, kind: t.kind, title: t.title, path: t.path, failed: true });
     }
   };
@@ -339,7 +378,9 @@ router.post('/session/:sid/apply', requireToken('ui'), (req, res) => {
     if (c.kind === 'deleted') rmSync(realFile, { force: true });
     else {
       mkdirSync(path.dirname(realFile), { recursive: true });
-      cpSync(path.join(s.copy, c.path), realFile, { preserveTimestamps: true });
+      if (isEnvFile(c.path)) writeFileSync(realFile, realContent(s, c.path));
+      else cpSync(path.join(s.copy, c.path), realFile, { preserveTimestamps: true });
+      s.baseline.add(c.path);
     }
   }
   res.json({ applied: list, backup: existsSync(backup) ? backup : null });
@@ -352,10 +393,7 @@ router.post('/session/:sid/discard', requireToken('ui'), (req, res) => {
   for (const c of list) {
     const copyFile = path.join(s.copy, c.path);
     if (c.kind === 'added') rmSync(copyFile, { force: true });
-    else {
-      mkdirSync(path.dirname(copyFile), { recursive: true });
-      cpSync(path.join(s.real, c.path), copyFile, { preserveTimestamps: true });
-    }
+    else toCopy(s, c.path);
   }
   res.json({ discarded: list });
 });
