@@ -1,7 +1,7 @@
 // Phần dưới câu trả lời của Kilo: các bước đã làm, yêu cầu xin phép chạy lệnh (thẻ duyệt),
 // và thay đổi trên bản sao kèm nút Áp vào project thật / Bỏ.
 import { useState } from 'react';
-import { Check, FileSearch, FilePen, FilePlus2, FileX2, FolderSync, Loader2, ShieldAlert, Terminal, Undo2, X } from 'lucide-react';
+import { Check, FileSearch, KeyRound, Scissors, FilePen, FilePlus2, FileX2, FolderSync, Loader2, ShieldAlert, Terminal, Undo2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { KiloTurn } from '@/features/chat/store';
 
@@ -25,13 +25,21 @@ const VERB: Record<string, string> = { read: 'Đọc', search: 'Tìm', edit: 'S�
 
 type Props = {
   turn: KiloTurn;
+  /** Mặt cắt đang mở (nút trên tin nhắn hoặc Mặt cắt tất cả). */
+  open?: boolean;
   onAsk: (askId: string, allow: boolean) => void;
   onApply: (paths?: string[]) => Promise<void>;
   onDiscard: (paths?: string[]) => Promise<void>;
 };
 
-export function KiloCard({ turn, onAsk, onApply, onDiscard }: Props) {
+function hide(v: string) {
+  return v.length <= 6 ? '•'.repeat(v.length) : `${v.slice(0, 3)}${'•'.repeat(Math.min(6, v.length - 5))}${v.slice(-2)}`;
+}
+
+export function KiloCard({ turn, open, onAsk, onApply, onDiscard }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [cut, setCut] = useState(false);
+  const showCut = open || cut;
   const folder = turn.workspace.split(/[\\/]/).filter(Boolean).pop() ?? turn.workspace;
   const pending = (turn.changes ?? []).filter((c) => !turn.applied?.includes(c.path) && !turn.discarded?.includes(c.path));
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -60,6 +68,42 @@ export function KiloCard({ turn, onAsk, onApply, onDiscard }: Props) {
             </li>
           ))}
         </ul>
+      )}
+
+      {turn.masks && turn.masks.length > 0 && (
+        <section aria-label="Mặt cắt khóa đã che" className="text-sm">
+          <button
+            type="button"
+            onClick={() => setCut((v) => !v)}
+            aria-expanded={showCut}
+            className={cn(
+              'flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-draft-mono text-[11px] transition-colors',
+              showCut ? 'border-draft-orange bg-draft-orange text-white' : 'border-draft-orange/40 text-draft-orange hover:bg-draft-orange/10',
+            )}
+          >
+            <Scissors className="size-3" /> Mặt cắt · che {turn.masks.length} khóa trong .env
+          </button>
+          {showCut && (
+            <div className="animate-enter mt-2 rounded-2xl border border-dashed border-draft-orange/50 bg-draft-bg/60 p-3">
+              <p className="mb-2 text-xs text-draft-muted">
+                Bản sao Kilo làm việc chỉ có khóa giả. Khóa thật nằm trên máy bạn; chữ gạch chân cam trong câu trả lời là Bark hiện lại cho riêng bạn xem.
+              </p>
+              <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-draft-mono text-[11px]">
+                <span className="text-draft-orange">KILO THẤY</span>
+                <span className="text-draft-muted">THẬT (trên máy bạn)</span>
+                {turn.masks.map((m) => (
+                  <div key={m.fake} className="contents">
+                    <span className="flex min-w-0 items-center gap-1 truncate text-draft-orange" title={m.fake}>
+                      <KeyRound className="size-3 shrink-0" />
+                      {m.fake}
+                    </span>
+                    <span className="truncate text-draft-ink">← {hide(m.real)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       {turn.asks.map((a) => (

@@ -11,7 +11,8 @@ import { KiloCard } from '@/features/agent/KiloCard';
 import { ActionCard } from './ActionCard';
 import type { ActionStatus } from './actions';
 
-const TOKEN_RE = new RegExp(String.raw`(\*\*[^*]+\*\*|\x60[^\x60]+\x60|${LABEL_RE.source}|\[Bark đã gỡ đoạn nghi là lệnh chèn\])`, 'g');
+const FAKE_RE = /bark_fake_[A-Za-z0-9_]+/;
+const TOKEN_RE = new RegExp(String.raw`(\*\*[^*]+\*\*|\x60[^\x60]+\x60|${LABEL_RE.source}|${FAKE_RE.source}|\[Bark đã gỡ đoạn nghi là lệnh chèn\])`, 'g');
 
 function mask(v: string) {
   return v.length <= 6 ? '•'.repeat(v.length) : `${v.slice(0, 3)}${'•'.repeat(Math.min(6, v.length - 5))}${v.slice(-2)}`;
@@ -24,6 +25,8 @@ function Inline({ text, vault, raw }: { text: string; vault?: Vault; raw?: boole
       {text.split(TOKEN_RE).map((t, i) => {
         if (!t) return null;
         if (t.startsWith('**') && t.endsWith('**')) return <strong key={i} className="font-semibold">{t.slice(2, -2)}</strong>;
+        if (t.startsWith('`') && t.endsWith('`') && vault && FAKE_RE.test(t))
+          return <Inline key={i} text={t.slice(1, -1)} vault={vault} raw={raw} />;
         if (t.startsWith('`') && t.endsWith('`'))
           return (
             <code key={i} className="rounded bg-draft-ink/[0.06] px-1 py-0.5 font-draft-mono text-[0.85em]">
@@ -36,7 +39,7 @@ function Inline({ text, vault, raw }: { text: string; vault?: Vault; raw?: boole
               ✂ {t.slice(1, -1)}
             </span>
           );
-        if (t.startsWith('⟦')) {
+        if (t.startsWith('⟦') || t.startsWith('bark_fake_')) {
           if (raw || !vault?.[t])
             return (
               <span key={i} className="rounded bg-draft-orange/15 px-1 font-draft-mono text-[0.9em] text-draft-orange">
@@ -273,7 +276,7 @@ export function AssistantMessage({
 
         {msg.done && msg.action && <ActionCard action={msg.action} onDecide={onDecide} />}
         {msg.run && <RunCard run={msg.run} />}
-        {msg.kilo && kilo && <KiloCard turn={msg.kilo} {...kilo} />}
+        {msg.kilo && kilo && <KiloCard turn={msg.kilo} open={open} {...kilo} />}
 
         {msg.done && msg.raw && (
           <div className="mt-1 flex flex-wrap items-center gap-1 text-draft-muted">

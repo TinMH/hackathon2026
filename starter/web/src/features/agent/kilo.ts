@@ -6,7 +6,7 @@ export type KiloEvent =
   | { type: 'tool'; id: string; kind: string; title: string; path?: string; failed?: boolean; masked?: boolean }
   | { type: 'ask'; askId: string; kind: string; title: string; command?: string; description?: string; reasons?: string[] }
   | { type: 'auto'; command?: string }
-  | { type: 'end'; stopReason: string; changes: KiloChange[] }
+  | { type: 'end'; stopReason: string; changes: KiloChange[]; masks?: { fake: string; real: string }[] }
   | { type: 'error'; message: string };
 
 export type KiloSession = { sid: string; copy: string; model?: string; models: { id: string; name: string }[] };
