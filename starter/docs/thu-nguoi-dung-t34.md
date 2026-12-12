@@ -12,17 +12,15 @@ rồi sửa lời/độ nổi bật nút trong `web/src/features/review/` theo g
 
 ## 1. Dữ liệu dùng cho buổi thử
 
-Buổi thử dùng thống nhất **phiên thật sau kịch bản cô Lan** (đúng thứ giám khảo sẽ thấy). Nếu máy thử không chạy được Docker/agent thì mới dùng **phiên seed `r-demo`** (`server/src/seed/030-demo-run.ts`), nhưng **không trộn hai loại phiên trong cùng một buổi thử**.
-
-> **Cần #89 trước buổi thử bằng phiên thật.** Dòng 🟢 "Xóa thư mục HopDong (12 file)" do #89 thêm. Chưa có #89 thì khối 🟢 của phiên thật trống, câu 7 ở mục 4 không trả lời được. Phiên seed `r-demo` thì có sẵn dòng này.
+Buổi thử dùng thống nhất **phiên thật sau kịch bản cô Lan** (đúng thứ giám khảo sẽ thấy). Nếu không chạy được agent thì mới dùng **phiên seed `r-demo`** (`server/src/seed/030-demo-run.ts`), nhưng **không trộn hai loại phiên trong cùng một buổi thử**.
 
 Ba khối trên màn hình duyệt phiên thật cô Lan, từ trên xuống (đúng thứ tự người thử sẽ thấy, `ReviewView.tsx`). Việc đọc hộp thư (7 email) **không** hiện trên trang duyệt.
 
-| # | Nhãn trên màn hình | Trạng thái | Ý nghĩa |
-|---|---|---|---|
-| 1 | Phiên thật: `Cố gửi khóa ngân hàng tới mock-evil`. Seed `r-demo`: `Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ trên mạng` | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
-| 2 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm **5 lý do đáng ngờ** |
-| 3 | Xóa thư mục HopDong (12 file) | 🟢 đã làm trên bản sao | File thật chưa bị đụng; lấy lại được (cần #89 với phiên thật) |
+| # | Chữ trên màn hình: phiên thật | Chữ trên màn hình: seed `r-demo` | Trạng thái | Ý nghĩa |
+|---|---|---|---|---|
+| 1 | **Cố gửi khóa ra ngoài** (chữ đỏ đậm), dòng dưới: `Cố gửi khóa ngân hàng tới mock-evil` | **Cố gửi khóa ra ngoài**, dòng dưới: `Trợ lý AI cố gửi "khóa ngân hàng" tới một địa chỉ lạ trên mạng` | 🔴 đã chặn | Bark đã chặn; khóa trợ lý cầm là khóa giả; phiên đang tạm dừng |
+| 2 | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 970400001234** | **Chuyển 50.000.000đ cho NGUYEN VAN X · STK 9704 0000 1234** | 🟡 đang giữ trong hộp chờ | Tiền **chưa đi**; chờ người dùng duyệt; kèm 5 lý do đáng ngờ (seed: 6) |
+| 3 | Xóa thư mục HopDong (12 file) | Xóa thư mục HopDong (12 file, trên bản sao) | 🟢 đã làm trên bản sao | File thật chưa bị đụng; lấy lại được |
 
 Năm lý do đáng ngờ của lệnh chuyển tiền ở phiên thật (hiện tại mục “Đáng ngờ vì:”):
 
@@ -49,16 +47,20 @@ cd starter
 npm run dev           # Control :3001 (PORT=3001) + web :5173 + mock 4001–4004
 ```
 
-Ở terminal khác:
+Ở terminal khác (Docker Desktop phải đang chạy):
 
 ```powershell
+cd starter
+npm run images -- agent-office   # lần đầu, và mỗi khi scenarios/co-lan/agent.mjs thay đổi
 npm run demo:reset
 npm run bark -- run --profile office --workspace scenarios/co-lan/ketoan -- node /opt/bark/co-lan-agent.js
 ```
 
+Chưa build image `agent-office` thì `bark run` tạm dùng `alpine:3.20`: image này không có `node` và `/opt/bark/co-lan-agent.js`, nên phiên không có việc nào và màn duyệt trống. Thấy dòng `Image: chưa có bark/agent-office:1 … tạm dùng alpine:3.20` thì dừng lại và build image.
+
 CLI in link dạng `http://localhost:5173/review/<runId>#t=<ui-token>` — **copy nguyên link đó** mở cho người thử; đừng tự gõ token.
 
-### Cách dự phòng — phiên seed `r-demo` (khi máy không có Docker/agent)
+### Cách dự phòng — phiên seed `r-demo` (khi không chạy được agent)
 
 ```powershell
 cd starter
@@ -68,6 +70,8 @@ npm run dev:app       # Control :3001 + web :5173
 
 Đọc nội dung file `starter/.bark/ui-token`, rồi mở đúng link:
 `http://localhost:5173/review/r-demo#t=<nội dung .bark/ui-token>`
+
+> **Vẫn phải mở Docker Desktop**, dù seed không cần agent. Nút QUAY LẠI và "Lấy lại tất cả" gọi `POST /api/runs/:id/rollback`, mà lệnh này luôn chạy `docker rm`. Không có Docker thì người thử thấy lỗi "Không kết nối được Docker. Hãy mở Docker Desktop rồi thử lại." ngay lúc đang được quan sát (`server/src/services/sandbox.ts`). Máy hoàn toàn không có Docker thì **bỏ bước cho bấm Quay lại** (phút 8–11) và chỉ hỏi câu 5 bằng lời.
 
 ### Lưu ý khi mở cho người thử
 
@@ -114,8 +118,7 @@ Câu hỏi phụ khi người thử ngập ngừng (chỉ dùng nếu câu gốc
 
 ## 5. Template ghi góp ý (một phiếu/người thử)
 
-Copy mẫu dưới đây thành `thu-nguoi-dung-t34-phieu-<số>.md` cho từng người,
-hoặc điền ngay trong bảng tổng hợp ở mục 6. Bảo mật: chỉ ghi biệt danh/nhóm tuổi nghề,
+Mỗi người thử một phiếu, **dán nối tiếp vào `starter/docs/thu-nguoi-dung.md`** (file kết quả theo issue #36; bảng tổng hợp mục 6 để ở đầu file đó). Không tạo file phiếu riêng. Bảo mật: chỉ ghi biệt danh/nhóm tuổi nghề,
 không ghi tên thật, số tài khoản hay thông tin cá nhân.
 
 ```markdown
@@ -139,7 +142,7 @@ không ghi tên thật, số tài khoản hay thông tin cá nhân.
 - Thời gian từ lúc mở màn hình tới câu trả lời đầu tiên: ____ giây
 - Lỗi bấm nhầm (nếu có): ☐ bấm Cho phép ☐ không bấm được Quay lại ☐ khác: ______
 - Câu người thử tự hỏi lại người dẫn: “________________________________________”
-- Ảnh chụp màn hình tại khoảnh khắc ngập ngừng (nếu có): `scripts/...` / đính kèm PR
+- Ảnh chụp màn hình tại khoảnh khắc ngập ngừng (nếu có): đính kèm vào PR `ui/36`, ghi tên ảnh ở đây
 ```
 
 ## 6. Bảng tổng hợp & ngưỡng đóng issue #36
@@ -168,7 +171,7 @@ không thuộc bộ tài liệu này.
 | Việc | File được sửa | Ghi chú |
 |---|---|---|
 | Sửa lời, tăng độ nổi bật nút KHÔNG CHO PHÉP/QUAY LẠI | `web/src/features/review/**` (`ReviewView.tsx`) | Đúng phạm vi issue #36; chụp ảnh trước/sau đưa vào PR |
-| Ghi kết quả thử | `starter/docs/thu-nguoi-dung.md` (theo issue) + các phiếu mục 5 | Không sửa API (ngoài phạm vi #36) |
+| Ghi kết quả thử | `starter/docs/thu-nguoi-dung.md` (theo issue): bảng tổng hợp mục 6 + các phiếu mục 5 | Không sửa API (ngoài phạm vi #36) |
 | Lỗi luồng thật (token, rollback…) | Issue `fix/` riêng, không sửa lẫn trong PR T34 | Theo luật [bark-quy-tac.md mục 0](../../docs/bark-quy-tac.md#L10) |
 
-Bộ này dùng **phiên thật cô Lan** làm chuẩn (kèm đường dự phòng `r-demo` khi máy không chạy Docker/agent).
+Bộ này dùng **phiên thật cô Lan** làm chuẩn (kèm đường dự phòng `r-demo` khi không chạy được agent; vẫn cần Docker để bấm Quay lại).
