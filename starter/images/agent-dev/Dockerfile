@@ -28,6 +28,11 @@ RUN usermod -l agent -d /home/agent -m node \
  && chown agent:agent /run/bark /work
 
 ENV HOME=/home/agent \
+    BARK_PROFILE=dev \
+    DISABLE_AUTOUPDATER=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    npm_config_update_notifier=false \
     HTTP_PROXY=http://127.0.0.1:3128 \
     HTTPS_PROXY=http://127.0.0.1:3128 \
     http_proxy=http://127.0.0.1:3128 \
@@ -40,7 +45,8 @@ COPY images/agent-dev/selftest/ /opt/bark/selftest/
 RUN chmod 0755 /opt/bark/entry.sh /opt/bark/selftest/*.sh
 
 # Ép git SSH sang HTTPS (SSH không ra được vì container không có card mạng).
-RUN git config --system url."https://github.com/".insteadOf "git@github.com:"
+RUN git config --system url."https://github.com/".insteadOf "git@github.com:" \
+ && git config --system safe.directory /work
 
 USER agent
 WORKDIR /work

@@ -16,7 +16,7 @@ echo "Bark tự kiểm · phiên ${RUN_ID:-?} · backend docker · hồ sơ ${PR
 total=0
 passed=0
 failed=()
-mapfile -t tests < <(ls "$DIR" | grep -E '^[0-9]+-.+\.sh$' | sort -n)
+mapfile -t tests < <(ls "$DIR" | grep -E '^[0-9]+[a-z]?-.+\.sh$' | sort -t- -k1,1V)
 
 for t in "${tests[@]}"; do
   num=${t%%-*}
