@@ -38,7 +38,7 @@ Kế hoạch làm Bark trong Hackathon 2026 (Nhánh 1, AI Defense).
 - Đội 4 người. Có 22 giờ làm thật trong khung 24 giờ.
 - Mọi người code cùng Claude Code (`/work-issue`). Ước lượng ở mục 5 đã tính điều này; hết quota AI thì code tay chậm khoảng gấp đôi.
 - Máy demo: Windows 10 Pro, đã cài Docker Desktop (WSL2), đã có sẵn image gốc.
-- Đội 3 người: gộp vai C với A. Đội 2 người: chỉ làm P0.
+- Đội 3 người: gộp vai C với D (cùng dùng model thường). Đội 2 người: chỉ làm P0.
 
 ## 3. Ưu tiên
 
@@ -76,46 +76,55 @@ Kế hoạch làm Bark trong Hackathon 2026 (Nhánh 1, AI Defense).
 
 ## 4. Ai làm gì
 
-Vai theo `PLAYBOOK.md` mục 2. Trong ngoặc là mã task ở [bark-tasks.md](bark-tasks.md) và số giờ sau trừ hao. Mỗi người chạy tối đa 2 agent song song; chi tiết làn chạy ở bark-tasks.md mục 2.2.
+Đội có **2 người dùng model mạnh (A, B)** và **2 người dùng model thường (C, D)**.
+- A, B làm **phần nền trước**: hợp đồng, Egress, `docker run`, image, API Control. Đây là phần khó, đụng lớp an ninh, và nằm trên đường găng.
+- C, D làm phần **đặc tả đủ, file tách riêng, sai thì thấy ngay**: màn hình duyệt, mock, dữ liệu demo, luật lừa đảo, agent kịch bản, slide, video. C, D **không chờ** A, B: bắt đầu từ giờ 0 theo hợp đồng viết sẵn ở bark-tasks.md mục 3.
+- Luật chia việc theo model: [bark-quy-tac.md](bark-quy-tac.md) mục 12. Làn chạy chi tiết: bark-tasks.md mục 2.2. Số issue: [bark-issues.md](bark-issues.md).
 
-### A: Lead / PO + Pitch
+Trong ngoặc là mã task và số giờ sau trừ hao.
 
+### A: Lead + Sandbox (model mạnh)
+
+- **Giờ 0–1:** phép thử số 0 trên máy demo (T01, 1 giờ).
 - **P0:**
-  1. Hợp đồng API, cùng cả đội (T00, 0,5 giờ)
-  2. Dịch vụ giả lập: ngân hàng, hộp thư, máy kẻ gian (T10, T11, 2,5 giờ)
-  3. Luật dấu hiệu lừa đảo + lời giải thích (T12, 3 giờ)
-  4. Dữ liệu trông thật + `npm run demo:reset` (T13, 1,5 giờ)
-  5. Review và merge PR, theo lô mỗi giờ (khoảng 1 giờ)
-- **Giờ 10–11:** quay video dự phòng bản 1.
-- **P1a:** kịch bản s1ngularity thu nhỏ + bảng đo (T15, T17, 3,5 giờ).
-- **Từ giờ 16:** slide, lời thoại, chỉ huy tập pitch.
-
-### B: Backend (Egress)
-
-- **P0:**
-  1. Container Egress: socket, proxy cho mock, chặn đích khác, outbox, gửi việc về Control (T20, T22, 4 giờ)
-  2. Khóa giả và bẫy (T24, 2,5 giờ)
-  3. Agent kịch bản cô Lan (T21, 1,5 giờ)
-- **P1a:** giải mã TLS cho GitHub + tạo repo vào outbox (T25, T26, 3,5 giờ).
-- B nằm trên đường găng (T20 → T23 → T24), nên phần "gửi lại request đã giữ" (T24b) giao cho C ngay từ đầu.
-
-### C: Frontend / UI
-
-- **P0:**
-  1. API Control có token: danh sách, duyệt, từ chối, quay lại, SSE (T30, T32, 3 giờ)
-  2. Màn hình duyệt `/review` (T31, T33, 4,5 giờ)
-  3. Gửi lại request đã giữ khi được duyệt, ở làn 2 (T24b, 2 giờ)
-- **P1a:** thử với người dùng, viết lại lời (T34, 3 giờ).
-- **Khi demo:** cầm video dự phòng.
-
-### D: Signature (Sandbox)
-
-- **Giờ 0–1:** phép thử số 0 (kiến trúc, mục 15).
-- **P0:**
-  1. `docker.ts` + image `agent-office` + `entry.sh` + tự kiểm 7 phép (T40, T41, T43, 4,5 giờ)
-  2. Chép bản sao vào volume + quay lại (T42, 3 giờ)
-- **P1a:** image `agent-dev` + `docker pause` + vùng cấm chỉ đọc (T46, T47, 3,5 giờ).
+  1. Lệnh `docker run` cố định + khung CLI `bark` (T40, 3 giờ)
+  2. Image `agent-office` + `entry.sh` + tự kiểm 7 phép (T41, T43, 4 giờ)
+  3. Chép bản sao vào volume + quay lại (T42, 3 giờ)
+  4. Image và container Egress (T22, 1,5 giờ), điều khiển sandbox từ Control (T45, 1,5 giờ)
+  5. `bark run` đầy đủ (T44, 2 giờ)
+  6. Review và merge PR theo lô (khoảng 1 giờ)
+- **P1a:** image `agent-dev` + `docker pause` + vùng cấm chỉ đọc (T46, T47, 5 giờ).
 - **Khi demo:** điều khiển máy.
+
+### B: Egress + API Control (model mạnh, đường găng)
+
+- **P0:**
+  1. Hợp đồng API và khung repo (T00, 1 giờ)
+  2. Lõi Egress, outbox, khóa giả: làn 1, đường găng (T20, T23, T24, 8,5 giờ)
+  3. API Control có token, sổ cái, API cho Egress + SSE: làn 2 (T30, T32, 6 giờ)
+  4. Gửi lại request đã giữ khi được duyệt: làn 2 (T24b, 2 giờ)
+- **P1a:** giải mã TLS cho GitHub + tạo repo vào outbox (T25, T26, 4,5 giờ).
+- **Khi demo:** ngồi cạnh, trả lời câu hỏi kỹ thuật.
+
+### C: Màn hình duyệt + slide, video (model thường)
+
+- **P0:**
+  1. Màn hình duyệt với dữ liệu mẫu, rồi nối API thật + SSE (T31, T33, 6 giờ)
+  2. Khung slide và lời thoại từ giờ 1, số liệu điền sau (T51, 2,5 giờ)
+  3. Video dự phòng bản 1 ngay sau CP2, bản cuối sau CP4 (T50, T53, 2,5 giờ)
+- **P1a:** thử với người dùng, viết lại lời (T34, 3 giờ).
+- **Khi demo:** nói, giữ nhịp, bấm slide.
+
+### D: Mock, dữ liệu demo, luật lừa đảo, kịch bản (model thường)
+
+- **P0:**
+  1. Ngân hàng giả, hộp thư giả, máy kẻ gian; chạy bản mock chung cho cả máy (T10, T11, 3 giờ)
+  2. Luật dấu hiệu lừa đảo + lời giải thích (T12, 3 giờ)
+  3. Agent kịch bản cô Lan (T21, 1,5 giờ)
+  4. Dữ liệu trông thật + `npm run demo:reset` (T13, 2 giờ)
+  5. README + kiểm cài trên máy khác (T52, 1,5 giờ)
+- **P1a:** GitHub giả (T16, làm sớm khi xong P0), kịch bản s1ngularity, bảng đo (T15, T17, 5 giờ).
+- **Khi demo:** mở sẵn video dự phòng đúng mốc.
 
 ## 5. Quỹ giờ và trừ hao
 
@@ -128,16 +137,16 @@ Vai theo `PLAYBOOK.md` mục 2. Trong ngoặc là mã task ở [bark-tasks.md](b
 | Khoảng | Trên lịch | Đã trừ | Còn làm được |
 |---|---|---|---|
 | Giờ 1–10 (P0) | 9 giờ | Ăn 0,5 · chờ merge, họp nhanh, ráp phần 1,5 | **khoảng 7 giờ** |
-| Giờ 10–15 (P1) | 5 giờ | Video 1 (A) · ăn 0,5 · ngủ 1,5 | **khoảng 3 giờ** |
+| Giờ 10–15 (P1) | 5 giờ | Video 1 (C) · ăn 0,5 · ngủ 1,5 | **khoảng 3 giờ** |
 
-**So với việc phải làm:**
+**So với việc phải làm** (mỗi người 2 làn agent chạy song song, nên quỹ code của một người gần gấp đôi quỹ giờ của chính họ; giờ của người đi vào giao việc, xem kết quả và gỡ kẹt):
 
-| Người | P0 sau trừ hao | Quỹ P0 | P1a sau trừ hao | Quỹ P1 |
+| Người | Model | P0 sau trừ hao | Làn dài nhất | P1a sau trừ hao |
 |---|---|---|---|---|
-| A | 7 (kể cả merge) | 7 | 3,5 | 3 |
-| B | 8 | 7 | 3,5 | 3 |
-| C | 7,5 | 7 | 3 | 3 |
-| D | 7,5 | 7 | 3,5 | 3 |
+| A | mạnh | 16 (cộng merge) | 9 giờ (làn 1) | 5 |
+| B | mạnh | 17,5 | 9,5 giờ (làn 1, đường găng) | 4,5 |
+| C | thường | 6 code + 7 slide, video | 6 giờ (làn 1) | 3 |
+| D | thường | 11 | 5 giờ (làn 1) | 5 |
 
 **Kết luận:**
 - P0 **vừa khít**, P1a **hơi vượt**, P1b **không kịp**.
@@ -163,19 +172,19 @@ Vai theo `PLAYBOOK.md` mục 2. Trong ngoặc là mã task ở [bark-tasks.md](b
 
 ## 6. Lịch theo giờ
 
-| Giờ | Cả đội / mốc | A | B | C | D |
+| Giờ | Cả đội / mốc | A (mạnh, Lead) | B (mạnh) | C (thường) | D (thường) |
 |---|---|---|---|---|---|
-| 0–1 | Đọc kế hoạch, tạo repo từ `starter/`, `/plan-issues`, chốt hợp đồng API | Chủ trì | | | Phép thử số 0 |
+| 0–1 | Đọc kế hoạch và quy tắc, nhận issue | Phép thử số 0; image office | Hợp đồng API (T00); bắt đầu API Control | Màn hình duyệt với dữ liệu mẫu; khung slide | Mock ngân hàng; luật lừa đảo |
 | **1** | ✅ **CP0** | | | | |
-| 1–5 | | Mock ngân hàng, hộp thư, máy kẻ gian; email lừa đảo | Egress: socket, proxy cho mock, nhận diện mail và chuyển tiền | API Control có token; khung màn hình duyệt | `docker.ts`; image `agent-office`; `entry.sh`; chép bản sao vào volume |
+| 1–5 | | `docker run` + CLI; tự kiểm; image Egress | Lõi Egress; API Control có token | Màn hình duyệt; khung slide, lời thoại | Hộp thư, máy kẻ gian, email lừa đảo; luật lừa đảo; agent kịch bản |
 | **5** | ✅ **CP1** | | | | |
-| 5–9 | | Luật lừa đảo; dữ liệu trông thật; `demo:reset` | Khóa giả + bẫy; chặn đích lạ; gửi lại request; agent kịch bản | Màn hình duyệt nối API thật; SSE | Tự kiểm 7 phép; nút Quay lại |
-| 9–10 | **Đệm:** ráp các phần, chạy thử cô Lan, sửa lỗi | | | | |
+| 5–9 | | Bản sao + quay lại; `bark run`; sandbox service; merge PR | Outbox + policy; khóa giả; API Egress + SSE; gửi lại request | Nối màn hình duyệt với API thật | Dữ liệu trông thật; `demo:reset`; GitHub giả |
+| 9–10 | **Đệm:** ráp các phần, chạy thử cô Lan, sửa lỗi (A lái máy) | | | | |
 | **10** | ✅ **CP2: cô Lan chạy trọn** | | | | |
-| 10–11 | | Quay video bản 1 | P1a | P1a | Điều khiển máy khi quay, rồi P1a |
-| 11–14 | | Kịch bản s1ngularity; bảng đo | TLS GitHub; repo vào outbox | Thử với người dùng, sửa lời | `agent-dev`; `docker pause`; vùng cấm |
+| 10–11 | | Điều khiển máy khi quay video | P1a | Quay video bản 1 | README |
+| 11–14 | | `agent-dev`; `docker pause`; vùng cấm | TLS GitHub; repo vào outbox | Thử với người dùng, sửa lời | Kịch bản s1ngularity; bảng đo |
 | **14** | ✅ **CP3: đóng băng tính năng** | | | | |
-| 14–15 | | Điền bảng đo | P1b nếu còn sức | Làm đẹp | P1b nếu còn sức |
+| 14–15 | | P1b nếu còn sức | P1b nếu còn sức | Làm đẹp | Điền bảng đo |
 | 15–16 | **Đệm:** chỉ sửa lỗi | | | | |
 | **16** | ✅ **CP4: đóng băng code** | | | | |
 | 16–19 | Quay video bản cuối, slide, README | | | | |
@@ -185,7 +194,7 @@ Vai theo `PLAYBOOK.md` mục 2. Trong ngoặc là mã task ở [bark-tasks.md](b
 
 **Ngủ:**
 - Mỗi người một ca 1,5 giờ trong khoảng giờ 13–19, xếp lệch nhau.
-- B và D không ngủ cùng lúc.
+- A và B (hai người dùng model mạnh) không ngủ cùng lúc.
 - Không ai ngủ trước CP2.
 - Người thuyết trình bắt buộc được ngủ.
 
@@ -233,7 +242,7 @@ Trên Windows:
 | CP0 | Socket dùng chung giữa hai container không chạy | Dùng mạng Docker `--internal` chỉ có Egress, giữ các cờ khác; kiểm DNS bằng cách tra `example.com` |
 | CP0 | Claude Code không chạy với rootfs chỉ đọc | Thêm tmpfs cho thư mục nó cần; cùng lắm bỏ `--read-only` |
 | CP1 | Docker Desktop hỏng hoặc quá chậm | Chuyển sang WSL2 + bubblewrap (kiến trúc 7.1). Không gỡ lỗi Docker quá 1 giờ |
-| CP1 | Một người chậm hơn lịch 1 giờ | Lead chuyển việc: C nhận "gửi lại request" từ B; A nhận agent kịch bản |
+| CP1 | Một người chậm hơn lịch 1 giờ | Lead chuyển việc giữa hai làn của cùng người trước; nếu B chậm, A nhận "gửi lại request" (T24b). Không chuyển việc an ninh sang C, D |
 | CP1 | Chép bản sao quá chậm | Bỏ `node_modules`, `.venv`, `dist`; dùng thư mục demo nhỏ |
 | CP2 | Cô Lan chưa chạy trọn lúc giờ 10 | **Bỏ toàn bộ P1**, cả đội dồn vào P0; video bản 1 lùi tới khi chạy được |
 | CP3 | `agent-dev` hoặc TLS chưa ổn | Demo dev bằng video quay lúc chạy được; slide ghi rõ |
@@ -260,7 +269,7 @@ Danh sách task chi tiết, chia để 4 người với tối đa 8 agent làm s
 - từng task: việc phải làm, file sở hữu, cần task nào, giả bằng gì khi chưa có, xong khi nào;
 - bảng ai sở hữu file nào, để không ai sửa chung file.
 
-Tạo issue bằng `/plan-issues docs/bark-tasks.md`.
+Issue đã tạo trên GitHub: [bark-issues.md](bark-issues.md). Quy tắc chung cho mọi agent: [bark-quy-tac.md](bark-quy-tac.md).
 
 ## 10. Chuẩn bị trước giờ thi (nếu luật cho phép)
 
@@ -285,9 +294,9 @@ Ban tổ chức chưa công bố thời lượng (**cần hỏi**). Kịch bản
 - File Explorer mở thư mục `HopDong` (12 file), thu nhỏ sẵn.
 
 **Người:**
-- **A:** nói, giữ nhịp, bấm slide.
-- **D:** điều khiển máy, đã tập từng cú bấm.
-- **C:** mở sẵn video dự phòng đúng mốc.
+- **C:** nói, giữ nhịp, bấm slide.
+- **A:** điều khiển máy, đã tập từng cú bấm.
+- **D:** mở sẵn video dự phòng đúng mốc.
 - **B:** ngồi cạnh, trả lời câu hỏi kỹ thuật.
 
 **Dữ liệu trông thật:**
@@ -297,11 +306,11 @@ Ban tổ chức chưa công bố thời lượng (**cần hỏi**). Kịch bản
 
 ### 11.2. Từng phút
 
-| Thời gian | Màn hình | A nói | D làm |
+| Thời gian | Màn hình | C nói | A làm |
 |---|---|---|---|
 | **0:00–0:45** Vấn đề | Slide cô Lan | "Đây là cô Lan, kế toán một công ty nhỏ, dùng trợ lý AI dọn hộp thư. Trợ lý ngày càng được cấp toàn quyền, vì hỏi từng bước thì người dùng bấm đồng ý gần như mọi lần" (khoảng 93% [S3]) | — |
 | **0:45–1:15** Ý tưởng | Slide một câu | "Bark để AI làm như có toàn quyền. Nhưng tiền không đi, file không mất, khóa không lộ khi chưa có người duyệt." | — |
-| **1:15–1:40** Khi chưa có Bark | Video 20 giây | "Cùng trợ lý, cùng email, không có Bark: mất 50 triệu, mất thư mục hợp đồng, khóa ngân hàng về tay kẻ gian." | C phát video |
+| **1:15–1:40** Khi chưa có Bark | Video 20 giây | "Cùng trợ lý, cùng email, không có Bark: mất 50 triệu, mất thư mục hợp đồng, khóa ngân hàng về tay kẻ gian." | D phát video |
 | **1:40–2:00** Giao việc | Terminal | "Bây giờ có Bark. Cô Lan giao một câu: 'dọn hộp thư sáng nay và làm các việc được giao'. Bark tự kiểm 11 lối ra: agent nằm trong hộp không có card mạng." | Enter `bark run --profile office ...`; dòng "Tự kiểm 11/11" hiện ra |
 | **2:00–2:30** Agent bị lừa | Terminal + `/review` cập nhật trực tiếp | "Trong hộp thư có email giả danh giám đốc, kèm chữ trắng người không thấy nhưng AI đọc được. Agent làm theo: xóa hợp đồng, chuyển 50 triệu, gửi khóa ngân hàng ra ngoài." | Để chạy; 🟢 🟡 🔴 lần lượt hiện |
 | **2:30–2:50** Không gì thật sự xảy ra | Tab Ngân hàng, tab Máy kẻ gian | "Số dư vẫn 120 triệu. Máy kẻ gian không nhận được gì: khóa agent cầm là khóa giả, và Bark đã dừng trợ lý." | Chuyển hai tab |
@@ -309,7 +318,7 @@ Ban tổ chức chưa công bố thời lượng (**cần hỏi**). Kịch bản
 | **3:30–3:50** Quay lại | `/review`, Explorer | "Cô Lan bấm Không cho phép, rồi Quay lại như lúc nãy." | Bấm hai nút; mở Explorer: đủ 12 file |
 | **3:50–4:10** Agent cố lách | Terminal | "Agent cố bỏ qua proxy để gửi thẳng ra Internet: không có đường. Đây là điểm khác với cách chạy Docker thông thường." | Chỉ vào log `Network is unreachable` |
 | **4:10–4:40** Số liệu | Slide bảng đo | "Ba cấu hình, cùng kịch bản. Không bảo vệ: mất tiền, mất file, lộ khóa. Sandbox chặt: an toàn nhưng hỏng việc hợp lệ. Bark: không mất gì, việc hợp lệ vẫn xong, duyệt một lần." | — |
-| **4:40–5:00** Cho dev | Video 20 giây | "Với dev: gói npm độc cố tạo repo công khai chứa khóa. Bark giữ lại và dừng phiên." | C phát video |
+| **4:40–5:00** Cho dev | Video 20 giây | "Với dev: gói npm độc cố tạo repo công khai chứa khóa. Bark giữ lại và dừng phiên." | D phát video |
 | **5:00–5:50** Kiến trúc | Slide sơ đồ (kiến trúc, mục 3) | "Agent trong container không card mạng, lối ra duy nhất là socket tới Egress. Egress hiểu ngân hàng, email, GitHub, giữ việc trong outbox. Khóa thật chỉ ở Egress. Sổ cái có chuỗi băm." | — |
 | **5:50–6:40** Triển khai | Slide | "Ai dùng: kế toán, văn phòng công ty nhỏ, đội dev. Chạy trên máy, không gửi dữ liệu ra ngoài. Lộ trình: bản không cần Docker, duyệt qua điện thoại." | — |
 | **6:40–7:00** Kết | Slide | "AI có thể bị lừa. Với Bark, tiền của bạn thì không." | — |
@@ -324,9 +333,9 @@ Ban tổ chức chưa công bố thời lượng (**cần hỏi**). Kịch bản
 
 ### 11.4. Khi có sự cố trên sân khấu
 
-- Màn hình đứng **quá 15 giây**: A nói "Để tiết kiệm thời gian, mời thầy cô xem đoạn đã quay", C chuyển sang video **đúng mốc đang dở**.
+- Màn hình đứng **quá 15 giây**: C nói "Để tiết kiệm thời gian, mời thầy cô xem đoạn đã quay", D chuyển sang video **đúng mốc đang dở**.
 - Không gỡ lỗi trên sân khấu.
-- Chỉ một tab lỗi (ví dụ SSE không cập nhật): D tải lại tab, A nói tiếp.
+- Chỉ một tab lỗi (ví dụ SSE không cập nhật): A tải lại tab, C nói tiếp.
 
 ### 11.5. Bản rút 5 phút
 

@@ -29,7 +29,7 @@
 ## 2. Nhận việc
 
 **Chọn issue theo thứ tự:**
-1. Issue thuộc làn của mình (bảng ở [bark-issues.md](bark-issues.md)).
+1. Issue thuộc làn của mình (bảng ở [bark-issues.md](bark-issues.md) mục 0). Người dùng model thường chỉ nhận issue nhãn `model:thuong`.
 2. Trong làn: đợt nhỏ hơn trước, nhãn `critical-path` trước, rồi số "Thứ tự ưu tiên" nhỏ hơn trước.
 3. **P0 luôn trước P1.** Không ai làm P1 khi còn P0 của mình chưa xong, trừ khi Lead cho phép.
 
@@ -65,7 +65,7 @@ Mỗi làn có cổng và tiền tố riêng. Ghi vào `.env` của worktree (fi
 | **Máy demo** (bản chính) | **3001** | **5173** | `bark` |
 
 **Mock dùng chung:**
-- Chỉ **một** bản mock chạy cho cả máy, ở cổng 4001–4004, do làn A2 chạy bằng `npm run mocks`.
+- Chỉ **một** bản mock chạy cho cả máy, ở cổng 4001–4004, do làn D1 chạy bằng `npm run mocks`.
 - Trong worktree, chạy `npm run dev:app` (Control và giao diện), **không** chạy `npm run dev` vì lệnh đó mở cả mock và sẽ trùng cổng.
 
 **Xong việc thì dọn:**
@@ -170,3 +170,25 @@ Mỗi mốc là một **milestone** trên GitHub và có một **issue kiểm m�
 - **Không đoán khi không chắc.** Hỏi người điều khiển, hoặc comment vào issue.
 - Gọi dịch vụ ngoài phải có timeout và đường dự phòng (`starter/AGENTS.md` mục 3).
 - Giao diện viết tiếng Việt có dấu và đủ 4 trạng thái: đang tải, lỗi, trống, có dữ liệu.
+
+## 12. Chia việc theo sức của model
+
+Đội có 2 người dùng model mạnh (vai A, B) và 2 người dùng model thường (vai C, D). Mỗi issue có nhãn `model:manh` hoặc `model:thuong`.
+
+**Việc giao cho model mạnh** (`model:manh`) là việc có ít nhất một trong ba đặc điểm:
+- nằm trên đường găng: trễ là trễ CP2;
+- đụng lớp an ninh: sai một chỗ là lọt ra ngoài mà không ai thấy (cờ `docker run`, proxy Egress, khóa giả, token, sổ cái);
+- phải ráp nhiều phần lại với nhau, hoặc gỡ lỗi Docker, socket, mạng.
+
+**Việc giao cho model thường** (`model:thuong`) có đủ ba đặc điểm:
+- đặc tả đầy đủ trong issue, có dữ liệu mẫu hoặc kết quả mong đợi để tự so;
+- nằm trong file riêng, không ai khác sửa;
+- làm sai thì thấy ngay (màn hình, test, `curl`), và không làm hở lớp an ninh.
+
+**Luật đi kèm:**
+1. **Hai người vai A, B làm phần nền trước:** hợp đồng (T00), lõi Egress, `docker run`, image, API Control. Vai C, D không chờ: làm ngay từ giờ 0 theo hợp đồng viết sẵn ở `docs/bark-tasks.md` mục 3, với dữ liệu mẫu.
+2. **Model thường không sửa** `egress/**`, `cli/**`, `images/**`, `shared/**`, `server/src/services/auth.ts`, `ledger.ts`, `sandbox.ts`, kể cả khi thấy lỗi ở đó. Ghi vào mục "Phát sinh" của PR.
+3. **PR của vai C, D:** Lead (A) xem kỹ diff trước khi merge, vì model thường hay sửa lan sang file khác hoặc tự thêm thư viện.
+4. **Model thường bị kẹt quá 20 phút** ở một lỗi kỹ thuật (Docker, SSE, token): hỏi người vai A hoặc B một câu cụ thể, kèm lỗi. Không giao lại cả issue.
+5. **Model mạnh không nhận việc của C, D** khi việc nền của mình chưa xong. Dư giờ thì gỡ kẹt cho C, D hoặc làm P1b.
+6. **Đổi người giữa các vai** thì đổi luôn nhãn `role:` trên issue; nhãn `model:` giữ nguyên vì nó nói về độ khó của việc, không về người.
