@@ -1,0 +1,19 @@
+npm : npm notice run demo:reset
+At line:10 char:1
++ npm run demo:reset --prefix "$clone\starter" 2>&1 | Tee-Object -FileP ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm notice run demo:reset:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm notice run node shared/scripts/need.mjs "T13 (#22)" scripts/demo-reset.ts
+Bark demo:reset — đưa demo về ban đầu
+(node:1184) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+  reset mock-bank (:4001) xong
+  reset mock-mail (:4002) xong
+  reset mock-evil (:4003) xong
+  reset github-lite (:4004) xong
+  sổ cái đã trống (còn 0 phiên)
+  đã có khóa thật giả lập tại .bark\secrets.json
+  không có volume/container nào với tiền tố bark-
+Đã đưa demo về ban đầu
