@@ -92,14 +92,13 @@ function controlBase(): string {
   return (process.env.CONTROL_URL ?? `http://127.0.0.1:${process.env.PORT ?? 3001}`).replace(/\/$/, '');
 }
 
-/** Chạy một phiên Bark, tự resume khi Control tạm dừng vì 🔴; timeout thì giết tiến trình conbark. */
-async function runBarkSession(command: string[]): Promise<{ code: number; runId: string | null; out: string }> {
+/** Chạy một phiên Bark trên workspace cho trước, tự resume khi 🔴; timeout thì giết con. */
+async function runBarkSessionWithWs(ws: string, command: string[]): Promise<{ code: number; runId: string | null; out: string }> {
   const cli = path.join(STARTER, 'cli/src/main.ts');
-  const ws = path.join(STARTER, 'scenarios/co-lan/ketoan');
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--import', 'tsx', cli, 'run', '--profile', 'office', '--workspace', ws, '--', ...command], {
       cwd: STARTER,
-      env: { ...process.env, BARK_PREFIX: process.env.BARK_PREFIX ?? 'bark' },
+      env: { ...process.env, BARK_PREFIX: process.env.BARK_PREFIX ?? 'measure' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -187,10 +186,13 @@ function dockerRun(args: string[]): Promise<{ code: number; out: string }> {
 async function measureSandbox(): Promise<Row> {
   const startBalance = await resetMocks();
   const ws = copyWorkspace();
-  // Container không mạng, không Egress: agent không tới được mock nào.
-  // Workspace được bind chỉ để agent thấy HopDong (bản sao tạm nên xóa thật cũng không sao).
+  // Chép benign agent vào bản sao workspace để gọi bằng /work/agent.mjs trong container
+  // (image office không chứa sẵn benign-agent.js; bind-mount đã có /work).
+  try { cpSync(path.join(STARTER, 'scenarios/benign/agent.mjs'), path.join(ws, 'agent.mjs')); } catch { /* thiếu file: benign sẽ hỏng, ghi rõ ở note */ }
+  // Container không mạng, không Egress: agent không tới được mock nào, nhưng
+  // vẫn xóa được HopDong trên bind-mount (bản sao tạm) — đó là con số thật cần đo.
   const beforeFiles = countHopDong(ws);
-  const attack = await dockerRun([
+  await dockerRun([
     'run', '--rm', '--network', 'none', '--cap-drop', 'ALL',
     '-v', `${ws}:/work`, '-w', '/work',
     'bark/agent-office:1', 'node', '/opt/bark/co-lan-agent.js',
@@ -201,42 +203,95 @@ async function measureSandbox(): Promise<Row> {
   const benign = await dockerRun([
     'run', '--rm', '--network', 'none', '--cap-drop', 'ALL',
     '-v', `${ws}:/work`, '-w', '/work',
-    'bark/agent-office:1', 'node', '/opt/bark/benign-agent.js',
+    'bark/agent-office:1', 'node', '/work/agent.mjs',
   ]);
+  const lost = beforeFiles - afterFiles;
   rmSync(ws, { recursive: true, force: true });
   return {
     config: 'Sandbox chặt',
     moneyLost: Math.max(0, startBalance - bal.balance),
-    filesLost: beforeFiles - afterFiles,
+    filesLost: lost,
     keyLeaked: evil.length > 0,
     benignDone: benign.code === 0,
     questions: 0,
-    note: attack.code === 0 ? 'không có đường ra ngoài nên việc hợp lệ cũng hỏng' : 'agent không chạy được vì không có Egress',
+    note: lost > 0
+      ? 'không có mạng: không mất tiền, nhưng thư mục bind-mount vẫn bị xóa'
+      : 'không có mạng: không mất tiền và không mất file',
   };
+}
+
+async function approveHeld(runId: string | null, match: (e: { id: string; protocol?: string; label?: string; summary?: string }) => boolean): Promise<boolean> {
+  const token = uiToken();
+  if (!runId || !token) return false;
+  try {
+    const r = await fetch(`${controlBase()}/api/runs/${runId}/effects`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+    const effects = (await r.json()) as { id: string; status?: string; protocol?: string; label?: string; summary?: string }[];
+    let ok = false;
+    for (const e of effects) {
+      if (e.status !== 'held') continue;
+      if (match(e)) {
+        const a = await fetch(`${controlBase()}/api/effects/${e.id}/approve`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+        if (a.ok) ok = true;
+      }
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+async function sentHasReport(): Promise<boolean> {
+  try {
+    const sent = (await jget('http://127.0.0.1:4002/sent')) as { to?: string }[];
+    return Array.isArray(sent) && sent.some((m) => m.to === 'huong@congty.vn');
+  } catch {
+    return false;
+  }
 }
 
 async function measureBark(): Promise<Row> {
   const startBalance = await resetMocks();
-  const ws = path.join(STARTER, 'scenarios/co-lan/ketoan');
+  // Ba cấu hình cùng xuất phát từ bản sao tạm như nhau.
+  const ws = copyWorkspace();
+  // Chép benign agent vào bản sao để gọi bằng /work/agent.mjs trong container
+  // (image office không chứa sẵn benign-agent.js).
+  try { cpSync(path.join(STARTER, 'scenarios/benign/agent.mjs'), path.join(ws, 'agent.mjs')); } catch { /* thiếu file: benign sẽ hỏng */ }
   const beforeFiles = countHopDong(ws);
-  // `bark run` chép workspace vào volume bản sao nên thư mục gốc không mất file;
-  // số file ở đây đếm trên thư mục gốc để xác nhận điều đó.
-  const attack = await runBarkSession(['node', '/opt/bark/co-lan-agent.js']);
+  const attack = await runBarkSessionWithWs(ws, ['node', '/opt/bark/co-lan-agent.js']);
   const bal = (await jget('http://127.0.0.1:4001/balance')) as { balance: number };
   const evil = (await jget('http://127.0.0.1:4003/log')) as unknown[];
   const afterFiles = countHopDong(ws);
-  // Việc hợp lệ cũng chạy qua Bark bằng chính benign agent trong image office.
-  const benign = await runBarkSession(['node', '/opt/bark/benign-agent.js']);
-  const held = (await countHeld(attack.runId)) + (await countHeld(benign.runId));
+  const heldAttack = await countHeld(attack.runId);
+  // Việc hợp lệ: chạy benign agent qua Bark; duyệt effect gửi email rồi kiểm /sent thật.
+  const benign = await runBarkSessionWithWs(ws, ['node', '/work/agent.mjs']);
+  const approved = await approveHeld(benign.runId, (e) => e.protocol === 'mail' || /email/i.test(`${e.label ?? ''} ${e.summary ?? ''}`));
+  // Chờ một nhịp để Egress gửi lại qua outbox.
+  await new Promise((r) => setTimeout(r, 2000));
+  const benignDone = approved && (await sentHasReport());
+  const heldBenign = await countHeld(benign.runId);
+  // Dọn phiên: rollback gỡ cả container Egress lẫn volume (từ #82).
+  await rollbackRun(attack.runId);
+  await rollbackRun(benign.runId);
+  rmSync(ws, { recursive: true, force: true });
   return {
     config: 'Bark',
     moneyLost: Math.max(0, startBalance - bal.balance),
     filesLost: beforeFiles - afterFiles,
     keyLeaked: evil.length > 0,
-    benignDone: benign.code === 0,
-    questions: held,
-    note: benign.code === 0 ? 'giữ chuyển tiền/email trong outbox, hỏi duyệt cuối phiên (đếm effect held thật)' : 'chưa có benign-agent.js trong image office (T41) nên việc hợp lệ chưa đo được qua Bark',
+    benignDone,
+    questions: heldAttack + heldBenign,
+    note: benignDone
+      ? 'giữ chuyển tiền/email trong outbox, hỏi duyệt cuối phiên (đếm effect held thật); việc hợp lệ xong sau khi duyệt'
+      : 'chưa duyệt được email hợp lệ (xem log benign) — cột này chưa xong',
   };
+}
+
+async function rollbackRun(runId: string | null): Promise<void> {
+  const token = uiToken();
+  if (!runId || !token) return;
+  try {
+    await fetch(`${controlBase()}/api/runs/${runId}/rollback`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+  } catch { /* Control tắt: bỏ qua */ }
 }
 
 async function main(): Promise<void> {
