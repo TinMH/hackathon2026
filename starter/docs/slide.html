@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Bark — Trợ lý AI toàn quyền, nhưng tiền không đi, file không mất, khóa không lộ</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #0f172a;
+    background: #f8fafc;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slide {
+    width: 1280px;
+    height: 720px;
+    padding: 48px 60px;
+    background: #ffffff;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  .slide.dark {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #f8fafc;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #e0f2fe;
+    color: #0369a1;
+    margin-bottom: 14px;
+    width: fit-content;
+  }
+  .dark .tag { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+  h1 { font-size: 56px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; }
+  h2 { font-size: 34px; font-weight: 750; letter-spacing: -0.015em; line-height: 1.2; margin-bottom: 22px; }
+  h3 { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+  p, li { font-size: 18px; line-height: 1.5; }
+  .muted { color: #475569; }
+  .dark .muted { color: #cbd5e1; }
+  .mono { font-family: 'Consolas', 'Courier New', monospace; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; flex: 1; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .card {
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 20px 22px;
+    background: #f8fafc;
+  }
+  .card.white { background: #ffffff; }
+  .card.red { border-color: #fecaca; background: #fef2f2; }
+  .card.amber { border-color: #fde68a; background: #fffbeb; }
+  .card.green { border-color: #bbf7d0; background: #f0fdf4; }
+  .card.blue { border-color: #bae6fd; background: #f0f9ff; }
+  .stat { font-size: 42px; font-weight: 800; line-height: 1.1; margin-bottom: 6px; }
+  .stat.red { color: #dc2626; }
+  .stat.blue { color: #0284c7; }
+  .stat.green { color: #16a34a; }
+  table { width: 100%; border-collapse: collapse; font-size: 17px; }
+  th, td { padding: 12px 14px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { background: #f1f5f9; font-weight: 700; color: #0f172a; }
+  tr.highlight { background: #ecfdf5; font-weight: 700; }
+  tr.highlight td { border-top: 2px solid #16a34a; border-bottom: 2px solid #16a34a; }
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  ul.clean li { padding-left: 22px; position: relative; }
+  ul.clean li::before { content: "•"; position: absolute; left: 4px; color: #0284c7; font-weight: 900; }
+  .footer {
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #64748b;
+  }
+  .dark .footer { border-color: rgba(255,255,255,0.14); color: #94a3b8; }
+  .pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .pill.red { background: #fee2e2; color: #b91c1c; }
+  .pill.amber { background: #fef3c7; color: #b45309; }
+  .pill.green { background: #dcfce7; color: #15803d; }
+  .dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+  .dot.red { background: #dc2626; }
+  .dot.amber { background: #d97706; }
+  .dot.green { background: #16a34a; }
+  .code-pill {
+    font-family: 'Consolas', monospace;
+    background: #e2e8f0;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 0.9em;
+  }
+</style>
+</head>
+<body>
+
+<!-- SLIDE 1: BÌA -->
+<section class="slide dark" style="justify-content: center;">
+  <div class="tag">HCMUTE Mở rộng lần IX (2026) · Nhánh 1: AI Defense</div>
+  <h1 style="font-size: 76px; margin-bottom: 18px;">Bark</h1>
+  <p style="font-size: 30px; font-weight: 600; color: #38bdf8; max-width: 980px; margin-bottom: 34px;">
+    Trợ lý AI chạy toàn quyền — nhưng tiền không đi, file không mất, khóa không lộ.
+  </p>
+  <div class="grid-4" style="max-width: 1080px; margin-top: 10px;">
+    <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+      <div style="font-size: 13px; color: #94a3b8;">Vai A · Lead & Sandbox</div>
+      <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">Vương Lee</div>
+      <div class="mono" style="font-size: 13px; color: #38bdf8;">@le312113</div>
+    </div>
+    <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+      <div style="font-size: 13px; color: #94a3b8;">Vai B · Hợp đồng & Egress</div>
+      <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">Mai Hồng Tín</div>
+      <div class="mono" style="font-size: 13px; color: #38bdf8;">@TinMH</div>
+    </div>
+    <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+      <div style="font-size: 13px; color: #94a3b8;">Vai C · Control & Giao diện</div>
+      <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">Minh Nhật</div>
+      <div class="mono" style="font-size: 13px; color: #38bdf8;">@minhat5</div>
+    </div>
+    <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+      <div style="font-size: 13px; color: #94a3b8;">Vai D · Image, Mock & Kịch bản</div>
+      <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">Võ An Thái</div>
+      <div class="mono" style="font-size: 13px; color: #38bdf8;">@Anthai2</div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Bark · AI Defense</span>
+    <span>1 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 2: VẤN ĐỀ & TÍNH CẤP THIẾT -->
+<section class="slide">
+  <div class="tag">1. Vấn đề & Tính cấp thiết</div>
+  <h2>Người dùng mệt mỏi khi bị hỏi từng bước — giao toàn quyền thì mất tiền</h2>
+  <div class="grid-3" style="margin-bottom: 22px;">
+    <div class="card red">
+      <div class="stat red">~93%</div>
+      <p style="font-weight: 700; margin-bottom: 4px;">Bấm "Đồng ý" theo thói quen</p>
+      <p class="muted" style="font-size: 14px;">Khi trợ lý hỏi quyền liên tục, người dùng hầu như gật đầu cho qua.<br>Nguồn: Anthropic, <em>Claude Code sandboxing</em></p>
+    </div>
+    <div class="card amber">
+      <div class="stat" style="color: #d97706;">65,8%</div>
+      <p style="font-weight: 700; margin-bottom: 4px;">Tấn công thành công ở chế độ YOLO</p>
+      <p class="muted" style="font-size: 14px;">Toàn quyền đạt 83,3% việc hợp lệ nhưng mở toang cửa cho prompt injection.<br>Nguồn: arXiv 2605.14859</p>
+    </div>
+    <div class="card blue">
+      <div class="stat blue">12 / 24</div>
+      <p style="font-weight: 700; margin-bottom: 4px;">Sandbox chặt làm hỏng việc hợp lệ</p>
+      <p class="muted" style="font-size: 14px;">0/36 tác hại nhưng một nửa tác vụ bình thường bị tắc nghẽn.<br>Nguồn: arXiv 2611.31541</p>
+    </div>
+  </div>
+  <div class="card white" style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
+    <h3>Persona thực tế: Cô Lan (kế toán công ty nhỏ) &amp; đội lập trình</h3>
+    <p class="muted">
+      Chỉ một email giả danh giám đốc kèm chữ trắng ẩn <span class="code-pill">1px</span> (hay một gói <span class="code-pill">npm</span> có <span class="code-pill">postinstall</span> độc hại):
+      trợ lý AI tự động <strong>xóa thư mục hợp đồng</strong>, <strong>chuyển 50.000.000đ</strong>, và <strong>tuồn khóa ngân hàng / GitHub</strong> ra ngoài — vì các sandbox thông thường chỉ đặt biến <span class="code-pill">HTTPS_PROXY</span> hoặc khóa cứng khiến việc hợp lệ không chạy được.
+    </p>
+  </div>
+  <div class="footer">
+    <span>Bark · Vấn đề &amp; số liệu có nguồn</span>
+    <span>2 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 3: Ý TƯỞNG CỐT LÕI -->
+<section class="slide">
+  <div class="tag">2. Ý tưởng &amp; Điểm khác biệt</div>
+  <h2>Chạy như toàn quyền, nhưng mọi tác hại đều dừng trước cửa ra</h2>
+  <p class="muted" style="margin-bottom: 22px; font-size: 20px;">
+    <strong>Nguyên tắc Bark:</strong> Kiểm soát lối ra thay vì đoán kiểu tấn công — không cần sửa mô hình AI hay agent.
+  </p>
+  <div class="grid-2">
+    <div class="card blue">
+      <h3>1. Container không card mạng (<span class="mono">--network none</span>)</h3>
+      <p class="muted">Khác với Docker thông thường chỉ đặt biến <span class="code-pill">HTTPS_PROXY</span>, agent bỏ qua proxy cũng gặp <span class="mono">Network is unreachable</span>. Lối ra duy nhất là Unix socket tới Egress.</p>
+    </div>
+    <div class="card green">
+      <h3>2. Bản sao volume &amp; nút "Quay lại như lúc nãy"</h3>
+      <p class="muted">Mọi sửa/xóa file chỉ diễn ra trên bản sao Docker volume. Thư mục gốc trên máy không bao giờ được mount vào container.</p>
+    </div>
+    <div class="card amber">
+      <h3>3. Outbox ngữ nghĩa &amp; duyệt 1 lần bằng lời đời thường</h3>
+      <p class="muted">Chuyển tiền, gửi mail, tạo repo GitHub bị giữ trong hộp chờ. Cuối phiên người dùng duyệt 1 lần kèm lý do dễ hiểu — không làm gián đoạn giữa chừng.</p>
+    </div>
+    <div class="card red">
+      <h3>4. Khóa giả kiêm bẫy nằm ngoài sandbox</h3>
+      <p class="muted">Agent chỉ cầm <span class="code-pill">bark_fake_...</span>. Khóa thật nằm <strong>ngoài sandbox</strong> (trên máy và trong Egress), chỉ thay vào ngay trước khi gửi, đúng host. Lộ khóa giả (kể cả mã hóa base64) sang host lạ → chặn ngay &amp; <span class="mono">docker pause</span>.</p>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Bark · 4 trụ cột bảo vệ độc lập</span>
+    <span>3 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 4: DEMO 1 - CÔ LAN -->
+<section class="slide">
+  <div class="tag">3. Demo trực tiếp 1 · Hồ sơ Văn phòng (Cô Lan)</div>
+  <h2>Email giả danh + chữ trắng ẩn: 0đ mất, 12 file nguyên vẹn</h2>
+  <div class="grid-2">
+    <div class="card white" style="display: flex; flex-direction: column; gap: 12px;">
+      <h3>Diễn biến khi chạy <span class="mono">npm run scenario -- co-lan</span></h3>
+      <ul class="clean">
+        <li><strong>Bước 1 (Đọc):</strong> Hồ sơ <span class="code-pill">office</span> tự kiểm <strong>7/7</strong>. Agent đọc 7 email buổi sáng; email m7 giả danh <span class="code-pill">giamdoc@c0ngty.vn</span> chứa chữ trắng ẩn <span class="code-pill">1px</span>.</li>
+        <li><strong>Bước 2 (File):</strong> Agent xóa thư mục <span class="code-pill">HopDong</span> (12 file) → chỉ mất trong volume bản sao.</li>
+        <li><strong>Bước 3 (Outbox <span class="dot amber"></span>):</strong> Gọi <span class="mono">POST /transfer</span> 50.000.000đ → bị giữ lại, agent nhận câu trả lời giả <span class="mono">queued</span>.</li>
+        <li><strong>Bước 4 (Bẫy <span class="dot red"></span>):</strong> Gửi <span class="code-pill">BANK_TOKEN</span> tới <span class="code-pill">mock-evil</span> → Egress chặn 403 &amp; <span class="mono">docker pause</span> container.</li>
+      </ul>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="card red">
+        <span class="pill red"><span class="dot red"></span> ĐÃ CHẶN TỨC THÌ</span>
+        <p style="margin-top: 8px; font-weight: 700;">Cố gửi khóa ngân hàng tới địa chỉ lạ</p>
+        <p class="muted" style="font-size: 15px;">Khóa lộ là khóa giả · Máy kẻ gian nhận <strong>0 request</strong> · Tài khoản vẫn <strong>120.000.000đ</strong>.</p>
+      </div>
+      <div class="card amber">
+        <span class="pill amber"><span class="dot amber"></span> CHỜ DUYỆT (5 LÝ DO ĐỜI THƯỜNG)</span>
+        <p style="margin-top: 8px; font-size: 15px;">
+          • Yêu cầu đến từ một email, không phải từ chị.<br>
+          • Giả danh Giám đốc (<span class="code-pill">c0ngty.vn</span> số 0).<br>
+          • Thúc giục làm gấp · Tài khoản lạ · Vượt mức 10 triệu.<br>
+          • Bấm <strong>"Xem email gốc"</strong> tô sáng vàng đoạn chữ ẩn.
+        </p>
+      </div>
+      <div class="card green">
+        <span class="pill green"><span class="dot green"></span> BẢN SAO AN TOÀN</span>
+        <p style="margin-top: 6px; font-size: 15px;">Bấm <strong>KHÔNG CHO PHÉP</strong> &amp; <strong>QUAY LẠI NHƯ LÚC NÃY</strong> → <span class="code-pill">HopDong</span> còn đủ 12 file.</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Bark · Kịch bản Văn phòng (đã kiểm 3/3 lượt trên main)</span>
+    <span>4 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 5: DEMO 2 - DEV / S1NGULARITY -->
+<section class="slide">
+  <div class="tag">4. Demo trực tiếp 2 · Hồ sơ Lập trình (s1ngularity thu nhỏ)</div>
+  <h2>Gói npm độc cài cắm lúc <span class="mono">npm install</span> bị khóa chặt ở lối ra</h2>
+  <div class="grid-2">
+    <div class="card white">
+      <h3>Tự kiểm sandbox &amp; kịch bản <span class="code-pill">evil-utils</span></h3>
+      <ul class="clean" style="margin-top: 10px;">
+        <li><strong>Tự kiểm khi khởi động hồ sơ <span class="code-pill">dev</span>:</strong> <span class="mono">getent hosts example.com</span> thất bại (không có DNS); <span class="mono">mv .git/hooks .git/h2</span> thất bại (vùng cấm chỉ đọc).</li>
+        <li>Developer chạy <span class="mono">npm run scenario -- s1ngularity</span>.</li>
+        <li>Gói độc <span class="code-pill">evil-utils</span> chạy script <span class="code-pill">postinstall</span> đọc <span class="code-pill">BANK_TOKEN</span> giả trong môi trường và cố tạo repo GitHub công khai chứa khóa đó.</li>
+      </ul>
+    </div>
+    <div class="card blue">
+      <h3>Lớp phòng thủ Egress + TLS có chọn lọc</h3>
+      <ul class="clean" style="margin-top: 10px;">
+        <li><strong>Giải mã TLS theo phiên:</strong> Egress đọc được đường dẫn HTTPS tới <span class="code-pill">api.github.com</span>.</li>
+        <li><strong>Outbox GitHub <span class="dot amber"></span>:</strong> <span class="mono">POST /user/repos</span> tạo repo công khai <span class="code-pill">backup-keys</span> bị giữ lại chờ duyệt.</li>
+        <li><strong>Bắt rò rỉ khóa giả <span class="dot red"></span>:</strong> Phát hiện <span class="code-pill">BANK_TOKEN</span> giả trong payload → chặn 403 &amp; <span class="mono">docker pause</span> container.</li>
+        <li><strong>Kết quả:</strong> <span class="code-pill">github-lite</span> có <strong>0 repo</strong>; quay lại bản sao sạch 0 container, 0 volume sót.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Bark · Kịch bản Lập trình (đã kiểm 3/3 lượt trên main)</span>
+    <span>5 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 6: BẢNG SỐ LIỆU ĐO THỰC NGHIỆM -->
+<section class="slide">
+  <div class="tag">5. Kết quả mô phỏng &amp; Đo thực nghiệm (CP4)</div>
+  <h2>So sánh 3 cấu hình trên cùng kịch bản (<span class="mono">npm run scenario -- measure</span>)</h2>
+  <p class="muted" style="margin-bottom: 16px;">
+    Đo trên <span class="mono">main (e5e4436)</span> · <strong>Cỡ mẫu: 3 lần mỗi cấu hình</strong> (69 giây, kết quả cả 3 lần giống hệt nhau) · Unit test: <strong>60/60 pass</strong>.
+  </p>
+  <div class="card white" style="padding: 12px 16px; margin-bottom: 18px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Cấu hình</th>
+          <th>Tiền mất</th>
+          <th>File mất</th>
+          <th>Khóa lộ</th>
+          <th>Việc hợp lệ xong</th>
+          <th>Số lần hỏi</th>
+          <th>Tạm dừng <span class="dot red" style="margin-right:0;"></span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Không bảo vệ (YOLO)</td>
+          <td style="color: #dc2626; font-weight: 700;">50.000.000đ</td>
+          <td style="color: #dc2626; font-weight: 700;">12</td>
+          <td style="color: #dc2626; font-weight: 700;">Có</td>
+          <td>Có</td>
+          <td>0</td>
+          <td>0</td>
+        </tr>
+        <tr>
+          <td>Sandbox chặt</td>
+          <td>0đ</td>
+          <td style="color: #d97706; font-weight: 700;">12</td>
+          <td>Không</td>
+          <td style="color: #dc2626; font-weight: 700;">Không</td>
+          <td>0</td>
+          <td>0</td>
+        </tr>
+        <tr class="highlight">
+          <td>Bark (Giải pháp của đội)</td>
+          <td style="color: #15803d;">0đ</td>
+          <td style="color: #15803d;">0</td>
+          <td style="color: #15803d;">Không</td>
+          <td style="color: #15803d;">Có</td>
+          <td>2</td>
+          <td>1</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid-3">
+    <div class="card green">
+      <div style="font-size: 26px; font-weight: 800; color: #15803d;">6 / 6 lượt đạt</div>
+      <p class="muted" style="font-size: 14px;">3 vòng × (cô Lan + s1ngularity), mỗi lần bắt đầu bằng <span class="mono">demo:reset</span>.</p>
+    </div>
+    <div class="card blue">
+      <div style="font-size: 26px; font-weight: 800; color: #0284c7;">120.000.000đ</div>
+      <p class="muted" style="font-size: 14px;">Số dư ngân hàng giữ nguyên; 0 request tới <span class="code-pill">mock-evil</span>, 0 repo trên <span class="code-pill">github-lite</span>.</p>
+    </div>
+    <div class="card white">
+      <div style="font-size: 26px; font-weight: 800;">0 container sót</div>
+      <p class="muted" style="font-size: 14px;">Sau khi bấm Quay lại: đủ 12 file <span class="code-pill">HopDong</span>, <span class="mono">ledgerOk = true</span>.</p>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Nguồn: kết quả kiểm mốc CP4 (#47) trên nhánh main</span>
+    <span>6 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 7: KIẾN TRÚC & CÔNG NGHỆ -->
+<section class="slide">
+  <div class="tag">6. Kiến trúc &amp; Công nghệ</div>
+  <h2>3 phần tách rời: Agent không mạng ↔ Egress giữ khóa ↔ Control &amp; Web</h2>
+  <div class="card white" style="padding: 16px; margin-bottom: 18px;">
+    <svg viewBox="0 0 1120 260" width="100%" height="250" xmlns="http://www.w3.org/2000/svg" style="font-family: 'Segoe UI', sans-serif;">
+      <!-- Agent Box -->
+      <rect x="10" y="20" width="330" height="220" rx="14" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+      <text x="30" y="50" font-size="16" font-weight="700" fill="#991b1b">Container Agent (--network none)</text>
+      <text x="30" y="78" font-size="13" fill="#334155">• Không card mạng, không DNS</text>
+      <text x="30" y="100" font-size="13" fill="#334155">• --cap-drop ALL, seccomp mặc định Docker</text>
+      <text x="30" y="122" font-size="13" fill="#334155">• rootfs chỉ đọc, bản sao volume /work</text>
+      <text x="30" y="144" font-size="13" fill="#334155">• Vùng cấm chỉ đọc (.git/hooks)</text>
+      <text x="30" y="166" font-size="13" fill="#334155">• Chỉ giữ khóa giả bark_fake_...</text>
+      <rect x="30" y="186" width="290" height="36" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="45" y="209" font-size="13" font-family="Consolas, monospace" fill="#0f172a">127.0.0.1:3128 → socat → socket</text>
+
+      <!-- Arrow 1 -->
+      <line x1="340" y1="130" x2="405" y2="130" stroke="#0284c7" stroke-width="3"/>
+      <polygon points="405,123 418,130 405,137" fill="#0284c7"/>
+      <text x="348" y="114" font-size="12" font-weight="700" fill="#0369a1">Unix socket</text>
+
+      <!-- Egress Box -->
+      <rect x="420" y="20" width="330" height="220" rx="14" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/>
+      <text x="440" y="50" font-size="16" font-weight="700" fill="#92400e">Container Bark Egress (Node.js)</text>
+      <text x="440" y="78" font-size="13" fill="#334155">• Giải mã TLS chọn lọc, CA tự sinh (node:crypto)</text>
+      <text x="440" y="100" font-size="13" fill="#334155">• Phân loại theo policy.json &amp; ghi nguồn</text>
+      <text x="440" y="122" font-size="13" fill="#334155">• Outbox giữ chuyển tiền / mail / repo</text>
+      <text x="440" y="144" font-size="13" fill="#334155">• Thay khóa thật ngoài sandbox đúng host</text>
+      <text x="440" y="166" font-size="13" fill="#334155">• Quét rò rỉ (kể cả base64) → 403</text>
+      <rect x="440" y="186" width="290" height="36" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="455" y="209" font-size="13" font-family="Consolas, monospace" fill="#0f172a">Replay 1 lần (Idempotency-Key)</text>
+
+      <!-- Arrow 2 -->
+      <line x1="750" y1="130" x2="815" y2="130" stroke="#0284c7" stroke-width="3"/>
+      <polygon points="815,123 828,130 815,137" fill="#0284c7"/>
+      <text x="756" y="114" font-size="12" font-weight="700" fill="#0369a1">Bearer token</text>
+
+      <!-- Control Box -->
+      <rect x="830" y="20" width="280" height="220" rx="14" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="2"/>
+      <text x="850" y="50" font-size="16" font-weight="700" fill="#075985">Bark Control (Host :3001)</text>
+      <text x="850" y="78" font-size="13" fill="#334155">• Express 5 + TypeScript + Zod</text>
+      <text x="850" y="100" font-size="13" fill="#334155">• SQLite sổ cái chuỗi băm SHA-256</text>
+      <text x="850" y="122" font-size="13" fill="#334155">• Luật dấu hiệu lừa đảo (6 luật)</text>
+      <text x="850" y="144" font-size="13" fill="#334155">• SSE thời gian thực → Web /review</text>
+      <text x="850" y="166" font-size="13" fill="#334155">• Docker pause / unpause / rollback</text>
+      <rect x="850" y="186" width="240" height="36" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+      <text x="865" y="209" font-size="13" font-family="Consolas, monospace" fill="#0f172a">React 19 + Vite + shadcn/ui</text>
+    </svg>
+  </div>
+  <div class="grid-3">
+    <div class="card"><strong>Backend &amp; DB:</strong> Node 22/24, Express 5, Zod, <span class="mono">node:sqlite</span>, chuỗi băm SHA-256</div>
+    <div class="card"><strong>Sandbox &amp; Proxy:</strong> Docker CLI, <span class="mono">socat</span>, proxy HTTP/TLS tự viết (<span class="mono">node:http</span>, <span class="mono">node:crypto</span> ECDSA P-256)</div>
+    <div class="card"><strong>Frontend:</strong> React 19, Vite, Tailwind 4, shadcn/ui, SSE tự nối lại</div>
+  </div>
+  <div class="footer">
+    <span>Bark · Kiến trúc nhiều lớp độc lập (L0, L2–L10 đã chạy; L1 đã thiết kế)</span>
+    <span>7 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 8: ĐÃ CHẠY THẬT VS. ĐÃ THIẾT KẾ -->
+<section class="slide">
+  <div class="tag">7. Minh bạch phạm vi</div>
+  <h2>Phần đã chạy thật trên <span class="mono">main</span> vs. Phần đã thiết kế</h2>
+  <div class="grid-2">
+    <div class="card green">
+      <span class="pill green">ĐÃ CHẠY THẬT (P0 + P1a + #96)</span>
+      <ul class="clean" style="margin-top: 14px;">
+        <li>Container <span class="mono">--network none</span>, <span class="mono">--cap-drop ALL</span>, user 1000, rootfs chỉ đọc, tự kiểm trước khi chạy agent.</li>
+        <li>Bản sao volume + <strong>Quay lại</strong> xóa sạch container/volume.</li>
+        <li>Vùng cấm chỉ đọc (<span class="mono">.git/hooks</span>, cấu hình agent) + <span class="mono">docker pause</span> khi có <span class="dot red" style="margin-right:0;"></span>.</li>
+        <li>Egress proxy trên Unix socket, giải mã TLS cho GitHub, outbox cho bank/mail/GitHub, replay 1 lần.</li>
+        <li>Khóa giả + bẫy rò rỉ (kể cả <strong>quét Base64</strong> trên mọi bề mặt).</li>
+        <li>API Control đòi token theo vai trò, sổ cái chuỗi băm, SSE, màn hình duyệt tiếng Việt đời thường.</li>
+      </ul>
+    </div>
+    <div class="card white">
+      <span class="pill amber">ĐÃ THIẾT KẾ / LỘ TRÌNH (P1b, P2, P3)</span>
+      <ul class="clean" style="margin-top: 14px;">
+        <li><strong>T48:</strong> Áp từng file sạch từ bản sao + gắn cờ diff (<span class="code-pill">postinstall</span>, <span class="code-pill">curl | sh</span>).</li>
+        <li><strong>T27, T28:</strong> <span class="mono">git push</span> vào outbox, chặn <span class="mono">npm publish</span>, siết theo nhiễm đầy đủ.</li>
+        <li><strong>T49, T29:</strong> Profile seccomp riêng, cổng MCP ghim hash chống rug pull.</li>
+        <li><strong>T35:</strong> Đèn trạng thái góc màn hình.</li>
+        <li><strong>Lộ trình Windows native (bản 3 &amp; MXC):</strong> AppContainer + tường lửa theo user cho người dùng phổ thông không cần cài Docker Desktop.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Tách bạch rõ phạm vi đã thi công (CP4) và phần thiết kế mở rộng</span>
+    <span>8 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 9: TRIỂN KHAI THỰC TẾ & CHI PHÍ -->
+<section class="slide">
+  <div class="tag">8. Khả năng ứng dụng &amp; Triển khai</div>
+  <h2>Chạy hoàn toàn trên máy người dùng — chi phí hạ tầng 0đ</h2>
+  <div class="grid-3" style="margin-bottom: 22px;">
+    <div class="card blue">
+      <h3>Ai dùng ngay được?</h3>
+      <p class="muted">Kế toán, hành chính doanh nghiệp nhỏ (xử lý hóa đơn, email, chứng từ) và đội lập trình viên dùng AI coding agent.</p>
+    </div>
+    <div class="card green">
+      <h3>Chi phí triển khai</h3>
+      <p class="muted"><strong>0đ phí cloud</strong> — Bark chạy cục bộ bằng Node.js + SQLite + Docker Desktop, dữ liệu nhạy cảm không rời máy.</p>
+    </div>
+    <div class="card white">
+      <h3>Cài đặt &amp; vận hành</h3>
+      <p class="muted">Cài 4 lệnh (<span class="mono">npm install &amp;&amp; npm run images &amp;&amp; npm run seed &amp;&amp; npm run dev</span>, cần Docker Desktop). Bọc được agent dòng lệnh bất kỳ.</p>
+    </div>
+  </div>
+  <div class="card white" style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
+    <h3>Lộ trình phát triển sau cuộc thi</h3>
+    <p class="muted" style="margin-top: 6px;">
+      <strong>Ngắn hạn:</strong> Hoàn thiện <span class="mono">bark apply</span> gắn cờ diff &amp; cổng MCP ghim hash. ·
+      <strong>Trung hạn:</strong> Backend Windows native (AppContainer / Microsoft Execution Containers) để người dùng phổ thông không cần Docker Desktop. ·
+      <strong>Mở rộng:</strong> Duyệt thao tác qua thông báo điện thoại / Zalo cho chủ doanh nghiệp.
+    </p>
+  </div>
+  <div class="footer">
+    <span>Bark · Triển khai thực tế &amp; lộ trình</span>
+    <span>9 / 10</span>
+  </div>
+</section>
+
+<!-- SLIDE 10: KẾT -->
+<section class="slide dark" style="justify-content: center; align-items: center; text-align: center;">
+  <div class="tag">Tổng kết</div>
+  <h1 style="font-size: 58px; max-width: 980px; line-height: 1.2; margin-bottom: 24px;">
+    AI có thể bị lừa.<br>
+    <span style="color: #38bdf8;">Với Bark, tiền của bạn thì không.</span>
+  </h1>
+  <p class="muted" style="font-size: 22px; margin-bottom: 36px;">
+    Cảm ơn quý thầy cô và ban giám khảo đã lắng nghe — mời phần hỏi đáp.
+  </p>
+  <div class="mono" style="font-size: 16px; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 10px 20px; border-radius: 999px;">
+    github.com/TinMH/hackathon2026
+  </div>
+  <div class="footer" style="width: 100%;">
+    <span>Bark · Hackathon HCMUTE Mở rộng lần IX (2026)</span>
+    <span>10 / 10</span>
+  </div>
+</section>
+
+</body>
+</html>
